@@ -77,9 +77,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
       loading.hidden = true;
       errorBox.hidden = false;
-      errorBox.textContent =
-        "目前無法載入相簿，請稍後再試。";
-
+     errorBox.textContent =
+  "相簿載入失敗：" + error.message;
     }
 
   }
