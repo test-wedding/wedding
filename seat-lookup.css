@@ -321,6 +321,39 @@ button {
 }
 
 
+
+/* =========================================
+   08A. 賓客地圖圖例
+========================================= */
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 22px;
+  margin: 0 0 14px;
+  color: var(--soft-brown);
+  font-size: 12px;
+}
+
+.map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+}
+
+.legend-self { background: #F7E7E2; border-color: var(--wine-red); }
+.legend-group { background: #F8F0DF; border-color: var(--antique-gold); }
+.legend-other { background: #FFFDF9; border-color: #C6AD8A; }
+
 /* =========================================
    09. 婚宴場地圖
 ========================================= */
@@ -404,6 +437,28 @@ border: 6px solid #C6AD8A;
     0 0 0 7px rgba(135, 62, 61, 0.14),
     0 5px 18px rgba(135, 62, 61, 0.2);
   animation: myTablePulse 1.8s ease-in-out infinite;
+}
+
+.map-table.companion-table {
+  z-index: 4;
+  border: 4px solid var(--antique-gold);
+  background: #F8F0DF;
+  box-shadow: 0 0 0 5px rgba(179, 148, 99, 0.12), 0 4px 13px rgba(72, 47, 43, 0.12);
+}
+
+.map-table.companion-table::after {
+  content: "同行親友";
+  position: absolute;
+  bottom: -24px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 3px 8px;
+  border-radius: 2px;
+  background: var(--antique-gold);
+  color: #FFFFFF;
+  font-size: 10px;
+  letter-spacing: 1px;
 }
 
 @keyframes myTablePulse {

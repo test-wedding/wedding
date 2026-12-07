@@ -1,0 +1,85 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>婚禮照片分享</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Noto+Serif+TC:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="album-upload.css">
+</head>
+
+<body>
+
+  <main class="upload-page">
+
+    <header class="page-header">
+      <p class="eyebrow">OUR WEDDING MEMORIES</p>
+      <h1>婚禮照片分享</h1>
+      <p class="subtitle">
+        謝謝你與我們分享這一天，<br>
+        讓美好的回憶不只留在相機裡。
+      </p>
+    </header>
+
+    <section class="upload-card">
+
+      <div class="section-title">
+        <span class="section-number">01</span>
+        <h2>分享你的照片</h2>
+      </div>
+
+      <p class="description">
+        選擇婚禮當天拍攝的照片，與新人一起收藏這份回憶。
+      </p>
+
+      <label class="photo-picker" for="photoInput">
+        <span class="upload-icon">＋</span>
+        <strong>選擇照片</strong>
+        <span>點擊選取，可一次選擇多張</span>
+        <span class="file-limit">JPG・PNG・WEBP｜每張不超過 10 MB</span>
+      </label>
+
+      <input
+        type="file"
+        id="photoInput"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+        multiple
+        hidden
+      >
+
+      <!-- 照片預覽區 -->
+<div id="photoPreview" class="photo-preview"></div>
+      <button type="button" id="uploadButton">
+        送出照片
+      </button>
+
+      <p id="uploadMessage" aria-live="polite"></p>
+
+    </section>
+
+    <footer class="page-footer">
+      <p>每一張照片，都是值得珍藏的回憶。</p>
+      <span>WITH LOVE</span>
+    </footer>
+
+  </main>
+  <!-- Supabase 連線設定 -->
+<script>
+  window.SUPABASE_URL = "https://nibekqzvfatdstrdfvrf.supabase.co/";
+  window.SUPABASE_ANON_KEY = "sb_publishable_8SzmSfZHVUI-oboe1XOXpA_NHIMLDUg";
+</script>
+
+<!-- HEIC 照片轉檔工具 -->
+<script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+
+<!-- 相簿上傳功能 -->
+<script src="album-upload.js?v=3"></script>
+</body>
+</html>

@@ -39,6 +39,7 @@ const zoomLabel = document.getElementById("zoomLabel");
 
 let lookupData = null;
 let myTableIds = [];
+let companionTableIds = [];
 
 let mapScale = 1;
 let mapX = 0;
@@ -199,7 +200,7 @@ renderFloorMap(
   } finally {
 
     lookupButton.disabled = false;
-    lookupButton.textContent = "查詢座位";
+    lookupButton.textContent = "查詢我的座位";
 
   }
 }
@@ -213,6 +214,7 @@ function renderGroupGuests(guests, tables) {
 
   groupGuestList.innerHTML = "";
   myTableIds = [];
+  companionTableIds = [];
 
   if (!guests.length) {
     groupGuestList.textContent = "目前沒有同行親友資料";
@@ -220,13 +222,14 @@ function renderGroupGuests(guests, tables) {
   }
 
   const searchedName = guestNameInput.value.trim().toLowerCase();
+  const myself = guests.find(guest =>
+    String(guest.name || "").trim().toLowerCase() === searchedName
+  );
 
   guests.forEach(guest => {
 
     const card = document.createElement("div");
-
-    const isMyself =
-      String(guest.name || "").trim().toLowerCase() === searchedName;
+    const isMyself = guest === myself;
 
     card.className = isMyself
       ? "group-guest-card myself"
@@ -245,23 +248,26 @@ function renderGroupGuests(guests, tables) {
 
     const table = document.createElement("span");
     table.className = "group-guest-table";
-
-    // 透過 table_id 找到真正安排的桌子
     table.textContent = getTableLabel(guest, tables);
 
     card.appendChild(name);
     card.appendChild(table);
-
     groupGuestList.appendChild(card);
 
-    if (guest.table_id && !myTableIds.includes(guest.table_id)) {
-      myTableIds.push(guest.table_id);
+    if (guest.table_id) {
+      const target = isMyself ? myTableIds : companionTableIds;
+      if (!target.includes(guest.table_id)) target.push(guest.table_id);
     }
 
   });
 
-}
+  // 若查詢名稱無法在回傳清單中精確對應，仍可使用同行親友桌位作為地圖定位備援。
+  if (!myTableIds.length && companionTableIds.length) {
+    myTableIds = [...companionTableIds];
+    companionTableIds = [];
+  }
 
+}
 
 
 /* =========================================
@@ -284,13 +290,19 @@ function renderFloorMap(tables, floorItems) {
     const tableElement = document.createElement("div");
 
     const isMyTable = myTableIds.includes(table.id);
+    const isCompanionTable = companionTableIds.includes(table.id);
 
-    tableElement.className = isMyTable
-      ? "map-table my-table"
-      : "map-table";
+    tableElement.className = "map-table";
+    if (isMyTable) tableElement.classList.add("my-table");
+    else if (isCompanionTable) tableElement.classList.add("companion-table");
+
+    const tableSize = Math.min(300, Math.max(60, Math.round(Number(table.size)) || 120));
 
     tableElement.style.left = `${Number(table.pos_x) || 0}px`;
     tableElement.style.top = `${Number(table.pos_y) || 0}px`;
+    tableElement.style.width = `${tableSize}px`;
+    tableElement.style.height = `${tableSize}px`;
+    tableElement.style.fontSize = `${tableSize / 120}em`;
 
     const number = document.createElement("span");
     number.className = "map-table-number";
@@ -330,15 +342,15 @@ function renderFloorMap(tables, floorItems) {
     if (item.item_type === "stage") {
 
       element.className = "map-stage";
-      element.style.width = "300px";
-      element.style.height = "85px";
+      element.style.width = `${Number(item.width) || 300}px`;
+      element.style.height = `${Number(item.height) || 85}px`;
       element.textContent = item.label || "婚禮舞台";
 
     } else if (item.item_type === "entrance") {
 
       element.className = "map-entrance";
-      element.style.width = "110px";
-      element.style.height = "55px";
+      element.style.width = `${Number(item.width) || 110}px`;
+      element.style.height = `${Number(item.height) || 55}px`;
       element.textContent = item.label || "入口";
 
     } else if (item.item_type === "aisle") {
@@ -352,13 +364,27 @@ function renderFloorMap(tables, floorItems) {
 
       element.classList.toggle("is-vertical", isVertical);
 
-      element.style.width = isVertical
-        ? "28px"
-        : `${aisleLength}px`;
+      if (Number(item.height) > 0) {
 
-      element.style.height = isVertical
-        ? `${aisleLength}px`
-        : "28px";
+        // 新資料：width／height 就是實際顯示的寬高
+        const w = Number(item.width) || aisleLength;
+        const h = Number(item.height);
+
+        element.classList.toggle("is-vertical", h > w);
+        element.style.width = `${w}px`;
+        element.style.height = `${h}px`;
+
+      } else {
+
+        element.style.width = isVertical
+          ? "28px"
+          : `${aisleLength}px`;
+
+        element.style.height = isVertical
+          ? `${aisleLength}px`
+          : "28px";
+
+      }
 
     } else {
 
@@ -475,8 +501,9 @@ function focusMyTable() {
     return;
   }
 
-  const tableCenterX = (Number(targetTable.pos_x) || 0) + 60;
-const tableCenterY = (Number(targetTable.pos_y) || 0) + 60;
+  const targetHalf = (Math.round(Number(targetTable.size)) || 120) / 2;
+  const tableCenterX = (Number(targetTable.pos_x) || 0) + targetHalf;
+  const tableCenterY = (Number(targetTable.pos_y) || 0) + targetHalf;
 
   mapScale = Math.max(mapScale, 0.8);
 

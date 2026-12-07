@@ -1,0 +1,442 @@
+
+/* =====================================
+   婚禮照片分享
+===================================== */
+
+:root {
+  --cream: #F4EDE2;
+  --white: #FBF7F0;
+  --brown: #482F2B;
+  --red: #873E3D;
+  --gold: #B39463;
+  --muted: #97877A;
+  --border: #E8DDD0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--cream);
+  color: var(--brown);
+  font-family: "Noto Serif TC", serif;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+.upload-page {
+  width: min(100% - 36px, 680px);
+  margin: 0 auto;
+  padding: 70px 0 35px;
+}
+
+/* 頁面標題 */
+
+.page-header {
+  text-align: center;
+  margin-bottom: 38px;
+}
+
+.eyebrow {
+  margin: 0 0 15px;
+  color: var(--gold);
+  font-family: "DM Serif Display", serif;
+  font-size: 12px;
+  letter-spacing: 3px;
+}
+
+.page-header h1 {
+  margin: 0;
+  font-size: clamp(27px, 5vw, 36px);
+  font-weight: 500;
+  letter-spacing: 4px;
+}
+
+.subtitle {
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 2;
+  letter-spacing: 1px;
+}
+
+/* 上傳卡片 */
+
+.upload-card {
+  padding: 38px;
+  background: var(--white);
+  border: 1px solid rgba(179, 148, 99, 0.25);
+  border-radius: 4px;
+  box-shadow: 0 14px 45px rgba(72, 47, 43, 0.06);
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.section-number {
+  color: var(--gold);
+  font-family: "DM Serif Display", serif;
+  font-size: 17px;
+}
+
+.section-title h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: 1px;
+}
+
+.description {
+  margin: 15px 0 25px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+/* 照片選擇區 */
+
+.photo-picker {
+  display: flex;
+  min-height: 190px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1px dashed #C9B69C;
+  background: #F8F3EC;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.photo-picker:hover {
+  background: #F2E9DD;
+  border-color: var(--gold);
+}
+
+.upload-icon {
+  display: flex;
+  width: 43px;
+  height: 43px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--gold);
+  border-radius: 50%;
+  color: var(--gold);
+  font-size: 25px;
+  font-weight: 300;
+}
+
+.photo-picker strong {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.photo-picker span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.photo-picker .file-limit {
+  margin-top: 5px;
+  color: #B19C83;
+  font-family: Arial, sans-serif;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+/* 照片預覽 */
+
+.photo-preview {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.photo-preview:empty {
+  display: none;
+}
+
+.photo-preview img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 3px;
+}
+
+/* 識別碼 */
+
+.token-section {
+  margin-top: 30px;
+}
+
+.token-section label {
+  display: block;
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+
+.token-section input {
+  width: 100%;
+  height: 48px;
+  padding: 0 15px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: #fff;
+  color: var(--brown);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.token-section input:focus {
+  border-color: var(--gold);
+}
+
+.token-section input::placeholder {
+  color: #B9ADA1;
+}
+
+/* 送出按鈕 */
+
+#uploadButton {
+  width: 100%;
+  height: 52px;
+  margin-top: 24px;
+  border: none;
+  border-radius: 2px;
+  background: var(--red);
+  color: white;
+  font-size: 15px;
+  letter-spacing: 3px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+#uploadButton:hover {
+  background: #713231;
+}
+
+#uploadButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* 訊息 */
+
+#uploadMessage {
+  margin: 15px 0 0;
+  color: var(--red);
+  font-size: 13px;
+  line-height: 1.8;
+  text-align: center;
+}
+
+#uploadMessage:empty {
+  display: none;
+}
+
+/* 頁尾 */
+
+.page-footer {
+  margin-top: 35px;
+  text-align: center;
+}
+
+.page-footer p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+.page-footer span {
+  color: var(--gold);
+  font-family: "DM Serif Display", serif;
+  font-size: 10px;
+  letter-spacing: 3px;
+}
+
+/* 手機版 */
+
+@media (max-width: 600px) {
+  .upload-page {
+    padding-top: 48px;
+  }
+
+  .upload-card {
+    padding: 24px 20px;
+  }
+
+  .photo-picker {
+    min-height: 165px;
+  }
+
+  .photo-preview {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+/* 照片預覽排列 */
+.photo-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0;
+}
+
+/* 單張照片 */
+.photo-preview-item {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.photo-preview-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 右上角刪除按鈕 */
+.photo-remove-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(40, 30, 30, 0.75);
+  color: white;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* =====================================
+   賓客照片分享：照片縮圖預覽
+===================================== */
+
+.photo-preview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.photo-preview:empty {
+  display: none;
+}
+
+.photo-preview-item {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.photo-preview-item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 照片右上角刪除按鈕 */
+
+.photo-remove-button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 27px;
+  height: 27px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(40, 30, 30, 0.75);
+  color: white;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* 手機版：每排三張 */
+
+@media (max-width: 600px) {
+  .photo-preview {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .photo-remove-button {
+    width: 24px;
+    height: 24px;
+    font-size: 18px;
+  }
+}
+
+/* =====================================
+   上傳進度條
+===================================== */
+
+.upload-progress-wrapper {
+  margin: 20px 0;
+}
+
+.upload-progress-wrapper[hidden] {
+  display: none;
+}
+
+.upload-progress-label {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 9px;
+  color: var(--brown);
+  font-size: 12px;
+}
+
+.upload-progress-label span:last-child {
+  color: var(--red);
+  font-family: Arial, sans-serif;
+  font-weight: 600;
+}
+
+.upload-progress-bar {
+  display: block;
+  width: 100%;
+  height: 7px;
+  overflow: hidden;
+  border: none;
+  border-radius: 10px;
+  background: #E8DDD0;
+  accent-color: var(--red);
+}
+
+.upload-progress-bar::-webkit-progress-bar {
+  background: #E8DDD0;
+  border-radius: 10px;
+}
+
+.upload-progress-bar::-webkit-progress-value {
+  background: var(--red);
+  border-radius: 10px;
+  transition: width 0.25s ease;
+}
+
+.upload-progress-bar::-moz-progress-bar {
+  background: var(--red);
+  border-radius: 10px;
+}

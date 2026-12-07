@@ -1,0 +1,72 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>婚禮相簿</title>
+
+  <link rel="stylesheet" href="album.css">
+
+  <script>
+    window.SUPABASE_URL = "https://nibekqzvfatdstrdfvrf.supabase.co/";
+    window.SUPABASE_ANON_KEY = "請填入目前使用的Publishable Key";
+  </script>
+</head>
+
+<body>
+
+  <main class="album-page">
+
+    <header class="album-header">
+      <p class="album-eyebrow">OUR WEDDING MEMORIES</p>
+      <h1>婚禮相簿</h1>
+      <p class="album-subtitle">
+        謝謝你與我們分享這一天的美好回憶
+      </p>
+      <div class="album-divider"></div>
+    </header>
+
+    <section class="album-content">
+
+      <div id="albumLoading" class="album-message">
+        正在載入婚禮照片...
+      </div>
+
+      <div id="albumError" class="album-message" hidden></div>
+
+      <div id="albumEmpty" class="album-message" hidden>
+        <div class="album-empty-icon">♡</div>
+        <h2>美好的回憶即將到來</h2>
+        <p>目前還沒有通過審核的照片，歡迎稍後再來看看。</p>
+      </div>
+
+      <div id="albumPhotoGrid" class="album-photo-grid"></div>
+
+      <p id="albumPhotoCount" class="album-photo-count"></p>
+
+    </section>
+
+    <footer class="album-footer">
+      <p>WITH LOVE · THANK YOU FOR BEING HERE</p>
+    </footer>
+
+  </main>
+
+  <!-- 照片放大瀏覽 -->
+  <div id="albumLightbox" class="album-lightbox" hidden>
+    <button
+      type="button"
+      id="albumLightboxClose"
+      class="album-lightbox-close"
+      aria-label="關閉"
+    >×</button>
+
+    <img id="albumLightboxImage" src="" alt="婚禮照片放大檢視">
+  </div>
+
+  <script src="album.js?v=1"></script>
+
+</body>
+</html>

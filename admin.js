@@ -166,6 +166,18 @@ let allGuestData = [];
 
 // 儲存目前篩選後的資料
 let filteredGuestData = [];
+// =========================================
+// 婚禮相簿審核資料暫存
+// =========================================
+
+// 儲存目前婚禮的所有照片
+let allAlbumPhotos = [];
+
+// 目前顯示的照片分類
+let currentAlbumStatus = "pending";
+
+// 儲存目前勾選的照片 ID
+let selectedAlbumPhotoIds = [];
 
 // 記錄目前登入的使用者
 let currentUserId = null;
@@ -179,13 +191,12 @@ let currentWeddingName = "";
    自動取得目前登入者的婚禮 ID
 ========================================= */
 
-
 /* =========================================
    取得目前登入者的所有婚禮
 ========================================= */
 
-
 async function loadWeddingList(user) {
+
   const { data, error } = await supabaseClient
     .from("weddings")
     .select("id, owner_id, wedding_name, wedding_date, default_table_capacity, created_at")
@@ -200,27 +211,16 @@ async function loadWeddingList(user) {
 
   allWeddings = data || [];
 
-// 不論是否有上次選取的婚禮，都先產生婚禮卡片
-renderWeddingList();
+  // 顯示婚禮列表
+  renderWeddingList();
 
-const savedWeddingId = localStorage.getItem("selectedWeddingId");
+  // 不自動進入上次選擇的婚禮
+  currentWeddingId = null;
+  currentWeddingName = "";
 
-  const savedWedding = allWeddings.find(function (wedding) {
-    return wedding.id === savedWeddingId;
-  });
-
-  if (savedWedding) {
-    await selectWedding(savedWedding);
-  } else {
-    currentWeddingId = null;
-    currentWeddingName = "";
-
-    weddingWorkspace.hidden = true;
-    selectedWeddingBar.hidden = true;
-    weddingPickerSection.hidden = false;
-
-    renderWeddingList();
-  }
+  weddingWorkspace.hidden = true;
+  selectedWeddingBar.hidden = true;
+  weddingPickerSection.hidden = false;
 
   return true;
 }
@@ -304,7 +304,7 @@ async function selectWedding(wedding) {
 
   currentWeddingId = wedding.id;
   currentWeddingName = wedding.wedding_name || "未命名婚禮";
-
+  restoreAlbumToken();
   localStorage.setItem("selectedWeddingId", wedding.id);
   localStorage.setItem("selectedWeddingName", currentWeddingName);
 
@@ -319,7 +319,8 @@ async function selectWedding(wedding) {
   weddingWorkspace.hidden = false;
   selectedWeddingBar.hidden = false;
 
-  await loadGuestData();
+   await loadGuestData();
+  await loadAlbumPhotos();
 }
 /* =========================================
    返回婚禮列表
@@ -813,7 +814,410 @@ async function loadGuestData() {
   }
 
 }
+/* =========================================
+   11. 讀取婚禮相簿照片
+========================================= */
 
+async function loadAlbumPhotos() {
+
+  if (!currentWeddingId) {
+    return;
+  }
+
+  const albumGrid = document.getElementById("albumReviewGrid");
+
+  if (!albumGrid) {
+    return;
+  }
+
+ albumGrid.innerHTML = "<p>① 已進入相簿載入函式</p>";
+
+  try {
+
+    const { data, error } = await supabaseClient
+      .from("wedding_photos")
+      .select("*")
+      .eq("wedding_id", currentWeddingId)
+      .order("created_at", { ascending: false });
+
+    if (error) {
+  throw error;
+}
+
+albumGrid.innerHTML = `
+  <p>查詢成功，取得照片數量：${data?.length ?? 0}</p>
+`;
+
+allAlbumPhotos = data || [];
+    console.log("相簿資料讀取成功：", data);
+    // 更新各分類數量
+    document.getElementById("pendingPhotoCount").textContent =
+      allAlbumPhotos.filter(photo => photo.status === "pending").length;
+
+    document.getElementById("approvedPhotoCount").textContent =
+      allAlbumPhotos.filter(photo => photo.status === "approved").length;
+
+    document.getElementById("rejectedPhotoCount").textContent =
+      allAlbumPhotos.filter(photo => photo.status === "rejected").length;
+
+    // 顯示目前分類
+    renderAlbumPhotos();
+    
+
+  } catch (error) {
+
+    console.error("讀取相簿照片失敗：", error);
+
+    albumGrid.innerHTML =
+      `<p>照片載入失敗：${error.message}</p>`;
+
+  }
+
+}
+/* =========================================
+   13. 相簿分類切換
+========================================= */
+
+document.querySelectorAll(".album-tab").forEach(function (tab) {
+
+  tab.addEventListener("click", function () {
+
+    currentAlbumStatus = tab.dataset.status;
+
+    // 更新目前選取的分類樣式
+    document.querySelectorAll(".album-tab").forEach(function (item) {
+      item.classList.remove("active");
+    });
+
+    tab.classList.add("active");
+
+    // 清空全選狀態
+    const selectAll = document.getElementById("selectAllAlbumPhotos");
+
+    if (selectAll) {
+      selectAll.checked = false;
+    }
+
+    // 重新顯示照片
+    renderAlbumPhotos();
+
+  });
+
+});
+/* =========================================
+   14. 單張照片審核
+========================================= */
+
+async function updateAlbumPhotoStatus(photoId, newStatus) {
+
+  if (!currentWeddingId) return;
+
+  const message = document.getElementById("albumReviewMessage");
+
+  try {
+
+    const { error } = await supabaseClient
+      .from("wedding_photos")
+      .update({
+        status: newStatus,
+        reviewed_at: new Date().toISOString(),
+        reviewed_by: currentUserId
+      })
+      .eq("id", photoId)
+      .eq("wedding_id", currentWeddingId);
+
+    if (error) {
+      throw error;
+    }
+
+    message.textContent =
+      newStatus === "approved"
+        ? "照片已通過審核。"
+        : "照片已拒絕。";
+
+    // 重新讀取照片及分類數量
+    await loadAlbumPhotos();
+
+  } catch (error) {
+
+    console.error("照片審核失敗：", error);
+
+    message.textContent =
+      "審核失敗：" + error.message;
+
+  }
+
+}
+
+
+// 使用事件代理處理通過與拒絕按鈕
+document.getElementById("albumReviewGrid")
+  .addEventListener("click", function (event) {
+
+    const approveButton = event.target.closest(".approve-photo-btn");
+    const rejectButton = event.target.closest(".reject-photo-btn");
+
+    if (approveButton) {
+      updateAlbumPhotoStatus(
+        approveButton.dataset.id,
+        "approved"
+      );
+    }
+
+    if (rejectButton) {
+      updateAlbumPhotoStatus(
+        rejectButton.dataset.id,
+        "rejected"
+      );
+    }
+
+  });
+  /* =========================================
+   15. 相簿照片勾選
+========================================= */
+
+// 勾選單張照片
+document.getElementById("albumReviewGrid")
+  .addEventListener("change", function (event) {
+
+    if (!event.target.classList.contains("album-photo-checkbox")) {
+      return;
+    }
+
+    const photoId = event.target.value;
+
+    if (event.target.checked) {
+
+      if (!selectedAlbumPhotoIds.includes(photoId)) {
+        selectedAlbumPhotoIds.push(photoId);
+      }
+
+    } else {
+
+      selectedAlbumPhotoIds =
+        selectedAlbumPhotoIds.filter(id => id !== photoId);
+
+    }
+
+    updateAlbumSelectionCount();
+
+  });
+
+
+// 全選目前分類的照片
+document.getElementById("selectAllAlbumPhotos")
+  .addEventListener("change", function () {
+
+    const checkboxes = document.querySelectorAll(
+      ".album-photo-checkbox"
+    );
+
+    selectedAlbumPhotoIds = [];
+
+    checkboxes.forEach(function (checkbox) {
+
+      checkbox.checked = this.checked;
+
+      if (this.checked) {
+        selectedAlbumPhotoIds.push(checkbox.value);
+      }
+
+    }, this);
+
+    updateAlbumSelectionCount();
+
+  });
+
+
+// 更新已選取數量
+function updateAlbumSelectionCount() {
+
+  const count = selectedAlbumPhotoIds.length;
+
+  document.getElementById("selectedAlbumPhotoCount").textContent =
+    `已選取 ${count} 張`;
+
+}
+
+/* =========================================
+   16. 相簿照片批次審核
+========================================= */
+
+async function bulkUpdateAlbumPhotos(newStatus) {
+
+  if (!currentWeddingId) return;
+
+  if (selectedAlbumPhotoIds.length === 0) {
+    alert("請先勾選要處理的照片。");
+    return;
+  }
+
+  const actionName =
+    newStatus === "approved" ? "通過" : "拒絕";
+
+  const confirmed = confirm(
+    `確定要將選取的 ${selectedAlbumPhotoIds.length} 張照片全部${actionName}嗎？`
+  );
+
+  if (!confirmed) return;
+
+  const message = document.getElementById("albumReviewMessage");
+
+  try {
+
+    const { error } = await supabaseClient
+      .from("wedding_photos")
+      .update({
+        status: newStatus,
+        reviewed_at: new Date().toISOString(),
+        reviewed_by: currentUserId
+      })
+      .eq("wedding_id", currentWeddingId)
+      .in("id", selectedAlbumPhotoIds);
+
+    if (error) {
+      throw error;
+    }
+
+    message.textContent =
+      `已成功${actionName} ${selectedAlbumPhotoIds.length} 張照片。`;
+
+    selectedAlbumPhotoIds = [];
+
+    document.getElementById("selectAllAlbumPhotos").checked = false;
+
+    await loadAlbumPhotos();
+
+  } catch (error) {
+
+    console.error("批次審核失敗：", error);
+
+    message.textContent =
+      "批次審核失敗：" + error.message;
+
+  }
+
+}
+
+
+// 批次通過
+document.getElementById("bulkApprovePhotos")
+  .addEventListener("click", function () {
+    bulkUpdateAlbumPhotos("approved");
+  });
+
+
+// 批次拒絕
+document.getElementById("bulkRejectPhotos")
+  .addEventListener("click", function () {
+    bulkUpdateAlbumPhotos("rejected");
+  });
+
+/* =========================================
+   12. 顯示相簿照片
+========================================= */
+
+async function renderAlbumPhotos() {
+
+  const albumGrid = document.getElementById("albumReviewGrid");
+
+  if (!albumGrid) return;
+
+  const photos = allAlbumPhotos.filter(function (photo) {
+    return photo.status === currentAlbumStatus;
+  });
+
+  selectedAlbumPhotoIds = [];
+
+  document.getElementById("selectedAlbumPhotoCount").textContent =
+    "已選取 0 張";
+
+  if (photos.length === 0) {
+    albumGrid.innerHTML = "<p>目前沒有這個分類的照片。</p>";
+    return;
+  }
+
+  albumGrid.innerHTML = "<p>正在準備照片...</p>";
+
+  try {
+
+    const photoCards = await Promise.all(
+      photos.map(async function (photo) {
+
+        const { data, error } = await supabaseClient
+          .storage
+          .from("wedding-albums")
+          .createSignedUrl(photo.storage_path, 3600);
+
+        if (error) {
+          console.error("照片網址產生失敗：", error.message);
+
+          return `
+            <div class="album-photo-card">
+              <p>照片無法顯示</p>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="album-photo-card">
+
+            <label class="album-photo-select">
+              <input
+                type="checkbox"
+                class="album-photo-checkbox"
+                value="${photo.id}"
+              >
+              選取照片
+            </label>
+
+            <div class="album-photo-image">
+              <img
+                src="${data.signedUrl}"
+                alt="賓客分享的婚禮照片"
+                loading="lazy"
+              >
+            </div>
+
+            <p class="album-photo-date">
+              上傳時間：
+              ${new Date(photo.created_at).toLocaleString("zh-TW")}
+            </p>
+
+            <div class="album-photo-actions">
+
+              ${
+                currentAlbumStatus !== "approved"
+                  ? `<button type="button" class="approve-photo-btn" data-id="${photo.id}">通過</button>`
+                  : ""
+              }
+
+              ${
+                currentAlbumStatus !== "rejected"
+                  ? `<button type="button" class="reject-photo-btn" data-id="${photo.id}">拒絕</button>`
+                  : ""
+              }
+
+            </div>
+
+          </div>
+        `;
+
+      })
+    );
+
+    albumGrid.innerHTML = photoCards.join("");
+
+  } catch (error) {
+
+    console.error("顯示照片失敗：", error);
+
+    albumGrid.innerHTML =
+      `<p>照片顯示失敗：${error.message}</p>`;
+
+  }
+
+}
 
 /* =========================================
    11. 搜尋、篩選與排序
@@ -950,6 +1354,7 @@ refreshButton.addEventListener("click", async function () {
   try {
 
     await loadGuestData();
+    await loadAlbumPhotos();
 
   } finally {
 
@@ -1710,4 +2115,357 @@ if (rsvpEditForm) {
 
   });
 
+}
+
+/* =========================================
+   婚禮相簿：產生專屬上傳識別碼
+========================================= */
+
+const generateAlbumTokenButton = document.getElementById(
+  "generateAlbumTokenButton"
+);
+
+const albumTokenResult = document.getElementById(
+  "albumTokenResult"
+);
+
+const albumUploadToken = document.getElementById(
+  "albumUploadToken"
+);
+
+const copyAlbumTokenButton = document.getElementById(
+  "copyAlbumTokenButton"
+);
+
+const albumSettingsMessage = document.getElementById(
+  "albumSettingsMessage"
+);
+const albumUploadLink = document.getElementById("albumUploadLink");
+const copyAlbumLinkButton = document.getElementById("copyAlbumLinkButton");
+const albumQRCode = document.getElementById("albumQRCode");
+// 還原已保存的上傳識別碼、網址及 QR Code
+function restoreAlbumToken() {
+
+  if (!currentWeddingId) return;
+
+  const savedToken = localStorage.getItem(
+    `albumToken_${currentWeddingId}`
+  );
+
+  if (!savedToken) {
+    albumTokenResult.hidden = true;
+    albumUploadToken.value = "";
+    albumUploadLink.value = "";
+    albumQRCode.innerHTML = "";
+    return;
+  }
+
+  albumUploadToken.value = savedToken;
+  albumTokenResult.hidden = false;
+
+  const uploadUrl = new URL(
+    "album-upload.html",
+    document.baseURI
+  );
+
+  uploadUrl.hash = new URLSearchParams({
+    wedding_id: currentWeddingId,
+    token: savedToken
+  }).toString();
+
+  albumUploadLink.value = uploadUrl.href;
+
+  albumQRCode.innerHTML = "";
+
+  if (typeof QRCode !== "undefined") {
+    new QRCode(albumQRCode, {
+      text: uploadUrl.href,
+      width: 220,
+      height: 220,
+      colorDark: "#482F2B",
+      colorLight: "#FFFFFF",
+      correctLevel: QRCode.CorrectLevel.M
+    });
+  }
+}
+
+// 產生上傳識別碼
+if (generateAlbumTokenButton) {
+
+  generateAlbumTokenButton.addEventListener("click", async function () {
+
+    if (!currentWeddingId) {
+      albumSettingsMessage.textContent = "請先選擇要管理的婚禮。";
+      return;
+    }
+
+    // 如果目前已顯示識別碼，代表使用者想重新設定
+    let resetToken = false;
+
+    if (albumUploadToken.value) {
+      resetToken = confirm(
+        "重新設定後，原本的識別碼及舊上傳連結將立即失效。確定繼續嗎？"
+      );
+
+      if (!resetToken) return;
+    }
+
+    generateAlbumTokenButton.disabled = true;
+    generateAlbumTokenButton.textContent = "處理中...";
+    albumSettingsMessage.textContent = "";
+
+    try {
+
+      // 取得目前登入者的 Session
+      const {
+        data: { session },
+        error: sessionError
+      } = await supabaseClient.auth.getSession();
+
+      if (sessionError) throw sessionError;
+
+      if (!session) {
+        throw new Error("登入狀態已失效，請重新登入。");
+      }
+
+      // 呼叫 Edge Function
+      async function configureToken(reset) {
+        return await fetch(
+          `${SUPABASE_URL.replace(/\/+$/, "")}/functions/v1/album-upload?action=configure`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "apikey": SUPABASE_KEY,
+              "Authorization": `Bearer ${session.access_token}`
+            },
+            body: JSON.stringify({
+              wedding_id: currentWeddingId,
+              reset_token: reset
+            })
+          }
+        );
+      }
+
+      let response = await configureToken(resetToken);
+      let result = await response.json();
+
+      // 偵測到資料庫已有識別碼，但目前後台沒有顯示
+      if (
+        response.status === 409 &&
+        result.code === "TOKEN_ALREADY_EXISTS" &&
+        !resetToken
+      ) {
+
+        const confirmed = confirm(
+          "這場婚禮已經有上傳識別碼。\n\n" +
+          "如果重新設定，之前的賓客上傳連結將立即失效。\n\n" +
+          "確定要重新設定嗎？"
+        );
+
+        if (!confirmed) {
+          albumSettingsMessage.textContent =
+            "已保留原本的上傳識別碼，沒有進行變更。";
+          return;
+        }
+
+        // 使用者確認後，重新產生識別碼
+        response = await configureToken(true);
+        result = await response.json();
+      }
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.detail ||
+          result.error ||
+          result.message ||
+          "識別碼產生失敗"
+        );
+      }
+
+      // 顯示新識別碼
+      albumUploadToken.value = result.upload_token;
+      // 保存目前婚禮的識別碼，方便下次進入後台還原
+localStorage.setItem(
+  `albumToken_${currentWeddingId}`,
+  result.upload_token
+);
+      albumTokenResult.hidden = false;
+
+      // 建立賓客專屬上傳網址
+      const uploadUrl = new URL(
+        "album-upload.html",
+        document.baseURI
+      );
+
+      uploadUrl.hash = new URLSearchParams({
+        wedding_id: currentWeddingId,
+        token: result.upload_token
+      }).toString();
+
+      albumUploadLink.value = uploadUrl.href;
+
+      // 產生 QR Code
+      albumQRCode.innerHTML = "";
+
+      if (typeof QRCode !== "undefined") {
+
+        new QRCode(albumQRCode, {
+          text: uploadUrl.href,
+          width: 220,
+          height: 220,
+          colorDark: "#482F2B",
+          colorLight: "#FFFFFF",
+          correctLevel: QRCode.CorrectLevel.M
+        });
+
+      } else {
+
+        albumQRCode.textContent =
+          "QR Code 工具載入失敗，請重新整理頁面。";
+
+      }
+
+      albumSettingsMessage.textContent =
+        "上傳識別碼、專屬連結及 QR Code 已建立。請保存新的連結。";
+
+    } catch (error) {
+
+      console.error("[相簿] 產生識別碼失敗：", error);
+
+      albumSettingsMessage.textContent =
+        "產生失敗：" + error.message;
+
+    } finally {
+
+      generateAlbumTokenButton.disabled = false;
+      generateAlbumTokenButton.textContent = "產生上傳識別碼";
+
+    }
+
+  });
+
+}
+// 複製文字：支援一般瀏覽器及本機測試環境
+async function copyAlbumText(value) {
+
+  if (!value) {
+    throw new Error("目前沒有可複製的內容。");
+  }
+
+  // 優先使用瀏覽器剪貼簿功能
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(value);
+    return;
+  }
+
+  // 備用複製方式
+  const textarea = document.createElement("textarea");
+
+  textarea.value = value;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+
+  document.body.appendChild(textarea);
+  textarea.select();
+
+  const success = document.execCommand("copy");
+
+  textarea.remove();
+
+  if (!success) {
+    throw new Error("複製失敗，請手動選取文字複製。");
+  }
+}
+
+
+// 複製識別碼
+if (copyAlbumTokenButton) {
+
+  copyAlbumTokenButton.addEventListener("click", async function () {
+
+    try {
+      await copyAlbumText(albumUploadToken.value);
+      albumSettingsMessage.textContent = "識別碼已複製。";
+    } catch (error) {
+      albumSettingsMessage.textContent = error.message;
+    }
+
+  });
+
+}
+
+
+// 複製賓客上傳網址
+if (copyAlbumLinkButton) {
+
+  copyAlbumLinkButton.addEventListener("click", async function () {
+
+    try {
+      await copyAlbumText(albumUploadLink.value);
+      albumSettingsMessage.textContent = "賓客上傳網址已複製。";
+    } catch (error) {
+      albumSettingsMessage.textContent = error.message;
+    }
+
+  });
+
+}
+// =========================================
+// 恢復原本的相簿上傳連結與 QR Code
+// =========================================
+// =========================================
+// 自動恢復已保存的相簿上傳連結
+// =========================================
+
+function restoreAlbumToken() {
+
+  if (!currentWeddingId) return;
+
+  const savedUrl = localStorage.getItem(
+    "albumUploadUrl_" + currentWeddingId
+  );
+
+  if (!savedUrl) return;
+
+  try {
+    const originalUrl = new URL(savedUrl);
+
+    const params = new URLSearchParams(
+      originalUrl.hash.replace(/^#/, "")
+    );
+
+    const weddingId =
+      params.get("wedding_id") ||
+      originalUrl.searchParams.get("wedding_id");
+
+    const token =
+      params.get("token") ||
+      originalUrl.searchParams.get("token");
+
+    if (!token || weddingId !== currentWeddingId) return;
+
+    albumUploadToken.value = token;
+    albumUploadLink.value = originalUrl.href;
+    albumTokenResult.hidden = false;
+
+    albumQRCode.innerHTML = "";
+
+    if (typeof QRCode !== "undefined") {
+      new QRCode(albumQRCode, {
+        text: originalUrl.href,
+        width: 220,
+        height: 220,
+        colorDark: "#482F2B",
+        colorLight: "#FFFFFF",
+        correctLevel: QRCode.CorrectLevel.M
+      });
+    }
+
+    albumSettingsMessage.textContent =
+      "已自動恢復原本的上傳連結與 QR Code。";
+
+  } catch (error) {
+    console.error("自動恢復相簿連結失敗：", error);
+  }
 }

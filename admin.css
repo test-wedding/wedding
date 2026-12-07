@@ -1358,3 +1358,550 @@ tbody tr:hover {
   }
 
 }
+
+
+/* =========================================
+   婚禮相簿｜上傳識別碼設定
+========================================= */
+
+.album-section {
+  margin-top: 36px;
+}
+
+.album-settings-card {
+  max-width: 760px;
+  padding: 30px;
+  background: #fffdf9;
+  border: 1px solid #e9dfd2;
+  border-radius: 16px;
+  box-shadow: 0 6px 24px rgba(72, 47, 43, 0.045);
+}
+
+.album-settings-card h3 {
+  margin: 0 0 10px;
+  color: #482f2b;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.album-settings-card > p:first-of-type {
+  margin: 0 0 24px;
+  color: #887c72;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+/* 產生識別碼按鈕 */
+#generateAlbumTokenButton {
+  min-height: 46px;
+  padding: 0 24px;
+  border: none;
+  border-radius: 8px;
+  background: #873e3d;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+#generateAlbumTokenButton:hover {
+  background: #713231;
+  transform: translateY(-1px);
+}
+
+#generateAlbumTokenButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* 識別碼結果區 */
+#albumTokenResult {
+  margin-top: 26px;
+  padding: 22px;
+  background: #f7f2eb;
+  border: 1px solid #eee3d6;
+  border-radius: 12px;
+}
+
+#albumTokenResult[hidden] {
+  display: none;
+}
+
+#albumTokenResult label {
+  display: block;
+  margin-bottom: 10px;
+  color: #66534a;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#albumUploadToken {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border: 1px solid #e2d5c7;
+  border-radius: 8px;
+  background: #fff;
+  color: #482f2b;
+  font-family: monospace;
+  font-size: 14px;
+  letter-spacing: 0.3px;
+  outline: none;
+}
+
+#albumUploadToken:focus {
+  border-color: #b39463;
+  box-shadow: 0 0 0 3px rgba(179, 148, 99, 0.12);
+}
+
+/* 複製按鈕 */
+#copyAlbumTokenButton {
+  min-height: 42px;
+  margin-top: 12px;
+  padding: 0 20px;
+  border: 1px solid #b39463;
+  border-radius: 8px;
+  background: transparent;
+  color: #765b3c;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+#copyAlbumTokenButton:hover {
+  background: #eee4d6;
+}
+
+/* 注意事項 */
+#albumTokenResult > p {
+  margin: 16px 0 0;
+  color: #928477;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+/* 操作結果訊息 */
+#albumSettingsMessage {
+  margin: 16px 0 0;
+  color: #687b61;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+#albumSettingsMessage:empty {
+  display: none;
+}
+
+/* 手機版 */
+@media (max-width: 600px) {
+  .album-settings-card {
+    padding: 20px;
+  }
+
+  #albumTokenResult {
+    padding: 16px;
+  }
+
+  #albumUploadToken {
+    font-size: 12px;
+  }
+
+  #generateAlbumTokenButton,
+  #copyAlbumTokenButton {
+    width: 100%;
+  }
+}
+
+/* =========================================
+   婚禮相簿｜照片審核區
+========================================= */
+
+.album-review-section {
+  margin-top: 36px;
+}
+
+.album-review-heading {
+  margin-bottom: 22px;
+}
+
+.album-review-heading h3 {
+  margin: 0 0 8px;
+  color: #482f2b;
+  font-size: 20px;
+}
+
+.album-review-heading p {
+  margin: 0;
+  color: #887c72;
+  font-size: 14px;
+}
+
+/* 照片排列 */
+.album-review-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+/* 照片卡片 */
+.album-photo-card {
+  min-width: 0;
+  padding: 14px;
+  background: #fffdf9;
+  border: 1px solid #e9dfd2;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(72, 47, 43, 0.04);
+}
+
+/* 勾選區 */
+.album-photo-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: #66534a;
+  font-size: 13px;
+}
+
+/* 照片容器 */
+.album-photo-image {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #f3eee8;
+}
+
+.album-photo-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 上傳時間 */
+.album-photo-date {
+  margin: 12px 0;
+  color: #887c72;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 審核按鈕 */
+.album-photo-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.album-photo-actions button {
+  flex: 1;
+  min-height: 36px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.approve-photo-btn {
+  border: none;
+  background: #873e3d;
+  color: #fff;
+}
+
+.reject-photo-btn {
+  border: 1px solid #d9c9bb;
+  background: #fff;
+  color: #765b3c;
+}
+
+/* 平板 */
+@media (max-width: 1000px) {
+  .album-review-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* 手機 */
+@media (max-width: 650px) {
+  .album-review-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .album-photo-card {
+    padding: 10px;
+  }
+}
+
+/* =========================================
+   婚禮相簿｜審核分類與批次操作
+========================================= */
+
+/* 分類標籤 */
+.album-review-tabs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 22px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #e9dfd2;
+}
+
+.album-tab {
+  min-height: 40px;
+  padding: 0 18px;
+  border: 1px solid #e5d9cd;
+  border-radius: 8px;
+  background: #fffdf9;
+  color: #765b4f;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.album-tab:hover {
+  background: #f7f2eb;
+}
+
+.album-tab.active {
+  border-color: #873e3d;
+  background: #873e3d;
+  color: #fff;
+}
+
+.album-tab span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 21px;
+  height: 21px;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 20px;
+  background: rgba(179, 148, 99, 0.16);
+  font-size: 12px;
+}
+
+.album-tab.active span {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* 批次操作工具列 */
+.album-bulk-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 22px;
+  padding: 16px 18px;
+  border: 1px solid #e9dfd2;
+  border-radius: 10px;
+  background: #fffdf9;
+}
+
+/* 全選 */
+.album-bulk-toolbar > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #66534a;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.album-bulk-toolbar input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #873e3d;
+  cursor: pointer;
+}
+
+/* 已選取數量 */
+#selectedAlbumPhotoCount {
+  color: #887c72;
+  font-size: 13px;
+}
+
+/* 批次按鈕容器 */
+.album-bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 批次按鈕 */
+.album-bulk-actions button {
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+/* 批次通過 */
+#bulkApprovePhotos {
+  border: 1px solid #873e3d;
+  background: #873e3d;
+  color: #fff;
+}
+
+#bulkApprovePhotos:hover {
+  background: #713231;
+}
+
+/* 批次拒絕 */
+#bulkRejectPhotos {
+  border: 1px solid #d9c9bb;
+  background: #fff;
+  color: #765b3c;
+}
+
+#bulkRejectPhotos:hover {
+  background: #f7f2eb;
+}
+
+/* 手機版 */
+@media (max-width: 650px) {
+  .album-review-tabs {
+    gap: 6px;
+    overflow-x: auto;
+  }
+
+  .album-tab {
+    flex-shrink: 0;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  .album-bulk-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .album-bulk-actions {
+    width: 100%;
+  }
+
+  .album-bulk-actions button {
+    flex: 1;
+  }
+}
+/* =========================================
+   修正 HTML hidden 隱藏狀態
+========================================= */
+
+[hidden] {
+  display: none !important;
+}
+
+/* 婚禮相簿：上傳設定收合區塊 */
+
+.album-settings-collapse {
+  margin-bottom: 24px;
+  padding: 20px 24px;
+  background: #fff;
+  border: 1px solid #e8e0d7;
+  border-radius: 12px;
+}
+
+.album-settings-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.album-settings-summary::-webkit-details-marker {
+  display: none;
+}
+
+.album-settings-summary h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+
+.album-settings-summary p {
+  margin: 0;
+  color: #8b8178;
+  font-size: 13px;
+}
+
+.album-settings-arrow {
+  font-size: 22px;
+  color: #873e3d;
+  transition: transform 0.2s ease;
+}
+
+.album-settings-collapse[open]
+.album-settings-arrow {
+  transform: rotate(180deg);
+}
+
+.album-settings-content {
+  padding-top: 20px;
+}
+
+.album-settings-content > p {
+  color: #766c64;
+  line-height: 1.7;
+}
+
+.album-settings-content input {
+  max-width: 100%;
+}
+
+@media (max-width: 600px) {
+  .album-settings-collapse {
+    padding: 16px;
+  }
+}
+
+/* =========================================
+   婚禮相簿：照片縮小與網格排列
+========================================= */
+
+.album-review-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.album-review-grid > * {
+  min-width: 0;
+}
+
+.album-review-grid img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  height: auto;
+  object-fit: cover;
+  border-radius: 8px;
+  display: block;
+}
+
+/* 平板 */
+@media (max-width: 900px) {
+  .album-review-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+/* 手機 */
+@media (max-width: 600px) {
+  .album-review-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}

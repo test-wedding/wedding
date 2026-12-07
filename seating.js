@@ -26,6 +26,8 @@ let draggingGroupId = null;
 let canSaveTablePosition = true;
 let canSaveFloorItems = true;
 let canSaveRotation = true;
+let canSaveTableSize = true;    // 資料庫有 wedding_tables.size 欄位時為 true
+let canSaveItemSize = true;     // 資料庫有 wedding_floor_items.height 欄位時為 true
 let ruleData = [];              // 「要同桌／不要同桌」規則
 let canSaveRules = true;        // 資料庫有 wedding_seat_rules 資料表時為 true
 let canSaveGuestCategory = true;   // 資料庫有 wedding_guests.category 欄位時為 true
@@ -95,17 +97,24 @@ const zoomLevel = document.getElementById("zoomLevel");
 const undoButton = document.getElementById("undoButton");
 const deleteSelectedButton = document.getElementById("deleteSelectedButton");
 const saveStatus = document.getElementById("saveStatus");
-const aisleControls = document.getElementById("aisleControls");
-const aisleLength = document.getElementById("aisleLength");
-const aisleLengthValue = document.getElementById("aisleLengthValue");
-const rotateAisleButton = document.getElementById("rotateAisleButton");
-const aisleLengthLabel = aisleControls.querySelector("label");
+const inspector = document.getElementById("inspector");
+const inspectorTitle = document.getElementById("inspectorTitle");
+const inspX = document.getElementById("inspX");
+const inspY = document.getElementById("inspY");
+const inspW = document.getElementById("inspW");
+const inspH = document.getElementById("inspH");
+const inspWText = document.getElementById("inspWText");
+const inspHLabel = document.getElementById("inspHLabel");
+const rotateItemButton = document.getElementById("rotateItemButton");
+const resetSizeButton = document.getElementById("resetSizeButton");
+const zoomSlider = document.getElementById("zoomSlider");
+const zoomResetButton = document.getElementById("zoomReset");
 
 const FLOOR_SELECTOR = ".round-table, .stage-item, .entrance-item, .aisle-item";
-const CANVAS_WIDTH = 1200;
-const BASE_CANVAS_HEIGHT = 900;
-let CANVAS_HEIGHT = BASE_CANVAS_HEIGHT;   // 桌子多時會自動往下加長
-const CANVAS_EXTRA = 200;                 // 允許拖到畫布底部外多少 px（放開後畫布會跟著加長）
+const CANVAS_WIDTH = 900;
+const BASE_CANVAS_HEIGHT = 1200;
+let CANVAS_HEIGHT = BASE_CANVAS_HEIGHT;   // 直式畫布固定 900 × 1200（寬 × 高），整頁往下捲動，不會自動加長
+const CANVAS_EXTRA = 0;                   // 畫布固定大小，物件不能拖出畫布
 const GRID_SIZE = 10;
 
 const ITEM_LABELS = {
@@ -123,16 +132,138 @@ const ITEM_SIZES = {
 let currentZoom = 1;
 let selectedElement = null;   // 目前選取的場地物件（DOM）
 
+/* ---------- 場地物件尺寸共用工具 ---------- */
+
+const DEFAULT_TABLE_SIZE = 120;
+const MIN_TABLE_SIZE = 60;
+const MAX_TABLE_SIZE = 300;
+const MAIN_TABLE_SIZE = 160;   // 大桌（主桌）：只有標準桌／大桌兩種尺寸
+const MIN_ITEM_SIZE = 30;
+const MIN_AISLE_THICKNESS = 12;
+
+// 圓桌直徑（資料庫沒有 size 欄位時用預設 120）
+function getTableSize(table) {
+  return clamp(
+    Math.round(Number(table.size)) || DEFAULT_TABLE_SIZE,
+    MIN_TABLE_SIZE,
+    MAX_TABLE_SIZE
+  );
+}
+
+// 舞台、入口、通道實際顯示的寬高。
+// 舊資料的通道只存「長度」在 width（再靠 is_vertical 決定方向），這裡一併相容。
+function getItemDims(item) {
+
+  const base = ITEM_SIZES[item.item_type] || ITEM_SIZES.stage;
+
+  if (item.item_type === "aisle" && !item.height) {
+    const length = item.width || base.width;
+    return item.is_vertical
+      ? { w: base.height, h: length }
+      : { w: length, h: base.height };
+  }
+
+  return {
+    w: item.width || base.width,
+    h: item.height || base.height
+  };
+
+}
+
+function minSizeFor(element) {
+  if (element.dataset.tableId) return MIN_TABLE_SIZE;
+  return element.classList.contains("aisle-item") ? MIN_AISLE_THICKNESS : MIN_ITEM_SIZE;
+}
+
+function elGeom(element) {
+  return {
+    x: element.offsetLeft,
+    y: element.offsetTop,
+    w: element.offsetWidth,
+    h: element.offsetHeight
+  };
+}
+
+function sameGeom(a, b) {
+  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+}
+
+function elIdentity(element) {
+  return element.dataset.tableId
+    ? { kind: "table", id: element.dataset.tableId }
+    : { kind: "item", id: element.dataset.itemId };
+}
+
+function applyGeomToElement(element, g) {
+
+  element.style.left = g.x + "px";
+  element.style.top = g.y + "px";
+  element.style.width = g.w + "px";
+  element.style.height = g.h + "px";
+
+  if (element.dataset.tableId) {
+    element.style.setProperty("--ts", String(g.w / DEFAULT_TABLE_SIZE));
+  }
+
+  if (element.classList.contains("aisle-item")) {
+    element.classList.toggle("is-vertical", g.h > g.w);
+  }
+
+}
+
+function applyItemGeometry(element, item) {
+
+  const dims = getItemDims(item);
+
+  applyGeomToElement(element, {
+    x: clamp(item.pos_x || 0, 0, CANVAS_WIDTH - dims.w),
+    y: clamp(item.pos_y || 0, 0, CANVAS_HEIGHT - dims.h),
+    w: dims.w,
+    h: dims.h
+  });
+
+}
+
+// 這個位置／大小會不會壓到其他物件（gap 為允許的最小間距）
+function overlapsOthers(element, g, gap) {
+
+  return Array.from(floorCanvas.querySelectorAll(FLOOR_SELECTOR)).some(function(other) {
+
+    if (other === element) return false;
+
+    const l = other.offsetLeft;
+    const t = other.offsetTop;
+    const r = l + other.offsetWidth;
+    const b = t + other.offsetHeight;
+
+    return !(
+      g.x + g.w + gap <= l || g.x >= r + gap ||
+      g.y + g.h + gap <= t || g.y >= b + gap
+    );
+
+  });
+
+}
+
+// 目前畫面中心在畫布上的座標
+function viewportCenterInCanvas() {
+
+  const vr = floorViewport.getBoundingClientRect();
+  const cr = floorCanvas.getBoundingClientRect();
+
+  return {
+    x: (vr.left + vr.width / 2 - cr.left) / currentZoom,
+    y: (vr.top + vr.height / 2 - cr.top) / currentZoom
+  };
+
+}
+
 // 依物件實際位置調整畫布高度：桌子多時往下長，不會被壓在同一排
 function fitCanvasHeight() {
 
-  let bottom = 0;
-
-  floorCanvas.querySelectorAll(FLOOR_SELECTOR).forEach(function(el) {
-    bottom = Math.max(bottom, el.offsetTop + el.offsetHeight);
-  });
-
-  CANVAS_HEIGHT = Math.max(BASE_CANVAS_HEIGHT, snap(bottom + 80));
+  // 畫布固定大小，不再依物件位置加長
+  CANVAS_HEIGHT = BASE_CANVAS_HEIGHT;
+  floorCanvas.style.width = CANVAS_WIDTH + "px";
   floorCanvas.style.height = CANVAS_HEIGHT + "px";
 
 }
@@ -322,9 +453,9 @@ async function undoAction() {
 
       await savePosition(action.kind, action.id, action.x, action.y);
 
-    } else if (action.type === "resize") {
+    } else if (action.type === "geom") {
 
-      await saveItemWidth(action.id, action.width);
+      await saveGeometry(action.kind, action.id, action.g);
 
     } else if (action.type === "auto-seat") {
 
@@ -349,17 +480,6 @@ async function undoAction() {
       }
 
       await loadSeatingData();
-
-    } else if (action.type === "rotate") {
-
-      await saveItemRotation(action.id, action.vertical);
-      await savePosition("item", action.id, action.x, action.y);
-
-      const rolled = floorItems.find(i => i.id === action.id);
-      if (rolled) {
-        rolled.pos_x = action.x;
-        rolled.pos_y = action.y;
-      }
 
     } else if (action.type === "add-item") {
 
@@ -427,58 +547,67 @@ async function savePosition(kind, id, x, y) {
 
 }
 
-async function saveItemWidth(id, width) {
+// 一次儲存位置＋大小（圓桌只存直徑 size，永遠是正圓）
+async function saveGeometry(kind, id, g) {
+
+  if (kind === "table") {
+
+    const table = tableData.find(t => t.id === id);
+    if (table) { table.pos_x = g.x; table.pos_y = g.y; table.size = g.w; }
+
+    if (!canSaveTablePosition) return;
+
+    const payload = { pos_x: g.x, pos_y: g.y };
+    if (canSaveTableSize) payload.size = g.w;
+
+    const { error } = await supabaseClient
+      .from("wedding_tables")
+      .update(payload)
+      .eq("id", id)
+      .eq("wedding_id", currentWeddingId);
+
+    if (error) throw error;
+    return;
+
+  }
 
   const item = floorItems.find(i => i.id === id);
-  if (item) item.width = width;
+
+  if (item) {
+    item.pos_x = g.x;
+    item.pos_y = g.y;
+    item.width = g.w;
+    item.height = g.h;
+    if (item.item_type === "aisle") item.is_vertical = g.h > g.w;
+  }
 
   if (!canSaveFloorItems) return;
 
-  const { error } = await supabaseClient
-    .from("wedding_floor_items")
-    .update({ width: width })
-    .eq("id", id)
-    .eq("wedding_id", currentWeddingId);
+  const payload = { pos_x: g.x, pos_y: g.y };
+  const isAisle = item && item.item_type === "aisle";
 
-  if (error) throw error;
+  if (canSaveItemSize) {
 
-}
+    payload.width = g.w;
+    payload.height = g.h;
 
-async function saveItemRotation(id, vertical) {
+  } else if (isAisle) {
 
-  const item = floorItems.find(i => i.id === id);
-  if (item) item.is_vertical = vertical;
+    // 舊版欄位：通道只存長度＋方向
+    payload.width = Math.max(g.w, g.h);
 
-  if (!canSaveFloorItems || !canSaveRotation) return;
-
-  const { error } = await supabaseClient
-    .from("wedding_floor_items")
-    .update({ is_vertical: vertical })
-    .eq("id", id)
-    .eq("wedding_id", currentWeddingId);
-
-  if (error) throw error;
-
-}
-
-// 通道的外形：長度存在 width；直放時寬 28、高＝長度
-function applyAisleShape(element, length, vertical) {
-
-  element.dataset.length = length;
-  element.classList.toggle("is-vertical", !!vertical);
-
-  if (vertical) {
-    element.style.width = "";
-    element.style.height = length + "px";
-  } else {
-    element.style.width = length + "px";
-    element.style.height = "";
   }
 
-}
+  if (isAisle && canSaveRotation) payload.is_vertical = g.h > g.w;
 
-function getAisleLength(element) {
-  return parseInt(element.dataset.length, 10) || ITEM_SIZES.aisle.width;
+  const { error } = await supabaseClient
+    .from("wedding_floor_items")
+    .update(payload)
+    .eq("id", id)
+    .eq("wedding_id", currentWeddingId);
+
+  if (error) throw error;
+
 }
 
 async function insertFloorItemRow(item) {
@@ -498,6 +627,7 @@ async function insertFloorItemRow(item) {
   };
 
   if (canSaveRotation) row.is_vertical = !!item.is_vertical;
+  if (canSaveItemSize && item.height) row.height = item.height;
 
   const { error } = await supabaseClient
     .from("wedding_floor_items")
@@ -528,6 +658,14 @@ function warnIfNotSaved() {
   if (!canSaveTablePosition || !canSaveFloorItems) {
     showToast(
       "尚未啟用場地儲存功能，目前的擺放在重新整理後會消失。請先執行 SQL 設定。",
+      "error"
+    );
+    return;
+  }
+
+  if (!canSaveTableSize || !canSaveItemSize) {
+    showToast(
+      "桌子／物件的大小尚未能儲存，重新整理後會恢復預設大小。請先執行 add_floor_sizes.sql。",
       "error"
     );
   }
@@ -577,6 +715,8 @@ function makeDraggable(element, kind, id) {
       element.style.top =
         clamp(startTop + movedY / currentZoom, 0, maxTop) + "px";
 
+      syncSelectionOverlay();
+
     }
 
     async function onEnd() {
@@ -617,6 +757,9 @@ function makeDraggable(element, kind, id) {
 
       element.style.left = newLeft + "px";
       element.style.top = newTop + "px";
+
+      syncSelectionOverlay();
+      updateInspector();
 
       // 放開後稍等一下，避免被誤判成「點擊」
       setTimeout(function() {
@@ -676,42 +819,642 @@ function selectElement(element) {
     selectedElement.classList.add("selected");
   }
 
-  updateAisleControls();
+  updateInspector();
+  syncSelectionOverlay();
 
 }
 
-function updateAisleControls() {
+/* =========================================
+   07-2. 數值面板、縮放控制點、鍵盤與平移
+========================================= */
 
-  const isItem =
-    selectedElement && selectedElement.dataset.itemId;
+const selectionOverlay = document.createElement("div");
+selectionOverlay.id = "selectionOverlay";
+selectionOverlay.hidden = true;
+floorCanvas.appendChild(selectionOverlay);
 
-  const isAisle =
-    isItem && selectedElement.classList.contains("aisle-item");
+const RECT_HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+const TABLE_HANDLES = [];   // 圓桌不能隨意拖曳縮放：只有「標準桌／大桌」兩種尺寸
 
-  // 舞台、入口、通道都可以刪除；只有通道可以調長度
-  aisleControls.hidden = !isItem;
+function syncSelectionOverlay() {
 
-  aisleLength.hidden = !isAisle;
-  aisleLengthValue.hidden = !isAisle;
-  rotateAisleButton.hidden = !isAisle;
-  if (aisleLengthLabel) aisleLengthLabel.hidden = !isAisle;
+  const element = selectedElement;
 
-  if (isAisle) {
+  if (!element || !element.isConnected) {
+    selectionOverlay.hidden = true;
+    return;
+  }
 
-    const width = getAisleLength(selectedElement);
+  const isTable = !!element.dataset.tableId;
+  const kind = isTable ? "table" : "item";
 
-    aisleLength.value = width;
-    aisleLengthValue.textContent = width + " px";
+  if (selectionOverlay.dataset.kind !== kind) {
 
-    rotateAisleButton.hidden = false;
-    rotateAisleButton.textContent =
-      selectedElement.classList.contains("is-vertical")
-        ? "↻ 轉成橫的"
-        : "↻ 轉成直的";
+    selectionOverlay.dataset.kind = kind;
+    selectionOverlay.innerHTML =
+      (isTable ? TABLE_HANDLES : RECT_HANDLES).map(function(h) {
+        return '<i class="sel-handle h-' + h + '" data-handle="' + h + '"></i>';
+      }).join("") + '<span class="sel-size"></span>';
+
+  }
+
+  selectionOverlay.hidden = false;
+  selectionOverlay.style.left = element.offsetLeft + "px";
+  selectionOverlay.style.top = element.offsetTop + "px";
+  selectionOverlay.style.width = element.offsetWidth + "px";
+  selectionOverlay.style.height = element.offsetHeight + "px";
+  selectionOverlay.style.setProperty("--inv", String(1 / currentZoom));
+
+  selectionOverlay.querySelector(".sel-size").textContent = isTable
+    ? "Ø " + element.offsetWidth
+    : element.offsetWidth + " × " + element.offsetHeight;
+
+}
+
+const sidePanel = document.getElementById("sidePanel");
+let sidePanelPinned = false;
+
+document.getElementById("sidePanelClose").addEventListener("click", function() {
+  sidePanelPinned = false;
+  sidePanel.hidden = true;
+});
+
+document.getElementById("checkPanelButton").addEventListener("click", function() {
+  sidePanelPinned = sidePanel.hidden;
+  sidePanel.hidden = !sidePanel.hidden;
+  if (!sidePanel.hidden) renderIssuePanel();
+});
+
+function updateInspector() {
+
+  const element = selectedElement;
+
+  if (!element || !element.isConnected) {
+    inspector.hidden = true;
+    const emptyHint = document.getElementById("inspectorEmpty");
+    if (emptyHint) emptyHint.hidden = false;
+    return;
+  }
+
+
+  const isTable = !!element.dataset.tableId;
+  const ident = elIdentity(element);
+
+  if (isTable) {
+    const table = tableData.find(t => t.id === ident.id);
+    inspectorTitle.textContent = table ? getTableName(table) : "圓桌";
+  } else {
+    const item = floorItems.find(i => i.id === ident.id);
+    inspectorTitle.textContent =
+      (item && item.label) || (item && ITEM_LABELS[item.item_type]) || "物件";
+  }
+
+  inspector.hidden = false;
+
+  const values = [
+    [inspX, element.offsetLeft],
+    [inspY, element.offsetTop],
+    [inspW, element.offsetWidth],
+    [inspH, element.offsetHeight]
+  ];
+
+  values.forEach(function(pair) {
+    if (document.activeElement !== pair[0]) pair[0].value = pair[1];
+  });
+
+  inspWText.textContent = isTable ? "直徑" : "寬";
+  inspW.parentElement.hidden = isTable;
+  inspHLabel.hidden = isTable;
+  rotateItemButton.hidden = isTable;
+
+  // 圓桌改用「桌型」選單（標準桌／大桌）
+  inspTypeLabel.hidden = !isTable;
+
+  if (isTable) {
+    inspType.value = element.offsetWidth >= (DEFAULT_TABLE_SIZE + MAIN_TABLE_SIZE) / 2
+      ? String(MAIN_TABLE_SIZE)
+      : String(DEFAULT_TABLE_SIZE);
+  }
+
+  const emptyHint = document.getElementById("inspectorEmpty");
+  if (emptyHint) emptyHint.hidden = true;
+
+  inspW.max = isTable ? MAX_TABLE_SIZE : CANVAS_WIDTH;
+  inspH.max = CANVAS_HEIGHT;
+  inspW.min = minSizeFor(element);
+  inspH.min = minSizeFor(element);
+
+}
+
+// 把新的位置／大小存進資料庫，並記錄復原
+async function commitGeometry(element, from, to) {
+
+  const ident = elIdentity(element);
+
+  try {
+
+    await saveGeometry(ident.kind, ident.id, to);
+
+    pushUndo({ type: "geom", kind: ident.kind, id: ident.id, g: from });
+
+    warnIfNotSaved();
+
+    if (typeof renderIssuePanel === "function") renderIssuePanel();
+
+  } catch (error) {
+
+    console.error(error);
+    showToast("儲存失敗：" + error.message, "error");
 
   }
 
 }
+
+// 套用新的位置／大小：會壓到其他物件就拒絕
+async function tryApplyGeometry(element, g) {
+
+  const from = elGeom(element);
+
+  if (sameGeom(from, g)) {
+    updateInspector();
+    return false;
+  }
+
+  if (overlapsOthers(element, g, 0)) {
+    showToast("這個大小／位置會壓到其他物件", "error");
+    updateInspector();
+    return false;
+  }
+
+  applyGeomToElement(element, g);
+  syncSelectionOverlay();
+  updateInspector();
+
+  await commitGeometry(element, from, g);
+  return true;
+
+}
+
+/* ---------- 拖曳控制點縮放 ---------- */
+
+function computeRectResize(start, dir, dx, dy, free, keepRatio, min) {
+
+  const sn = function(v) { return free ? Math.round(v) : snap(v); };
+
+  let l = start.x;
+  let t = start.y;
+  let r = start.x + start.w;
+  let b = start.y + start.h;
+
+  if (dir.includes("w")) l = clamp(sn(l + dx), 0, r - min);
+  if (dir.includes("e")) r = clamp(sn(r + dx), l + min, CANVAS_WIDTH);
+  if (dir.includes("n")) t = clamp(sn(t + dy), 0, b - min);
+  if (dir.includes("s")) b = clamp(sn(b + dy), t + min, CANVAS_HEIGHT);
+
+  // Shift：四個角等比例縮放
+  if (keepRatio && dir.length === 2) {
+
+    const maxW = dir.includes("w") ? start.x + start.w : CANVAS_WIDTH - start.x;
+    const maxH = dir.includes("n") ? start.y + start.h : CANVAS_HEIGHT - start.y;
+
+    let scale = Math.max((r - l) / start.w, (b - t) / start.h);
+    scale = Math.min(scale, maxW / start.w, maxH / start.h);
+    scale = Math.max(scale, min / start.w, min / start.h);
+
+    const w = Math.round(start.w * scale);
+    const h = Math.round(start.h * scale);
+
+    if (dir.includes("w")) { r = start.x + start.w; l = r - w; } else { l = start.x; r = l + w; }
+    if (dir.includes("n")) { b = start.y + start.h; t = b - h; } else { t = start.y; b = t + h; }
+
+  }
+
+  return { x: l, y: t, w: r - l, h: b - t };
+
+}
+
+// 圓桌只存一個直徑：四個角都等比例縮放，永遠保持正圓
+function computeTableResize(start, dir, dx, dy, free) {
+
+  const sx = dir.includes("e") ? 1 : -1;
+  const sy = dir.includes("s") ? 1 : -1;
+
+  const maxD = Math.min(
+    MAX_TABLE_SIZE,
+    sx > 0 ? CANVAS_WIDTH - start.x : start.x + start.w,
+    sy > 0 ? CANVAS_HEIGHT - start.y : start.y + start.h
+  );
+
+  let d = start.w + (sx * dx + sy * dy) / 2;
+  d = free ? Math.round(d) : snap(d);
+  d = clamp(d, MIN_TABLE_SIZE, Math.max(MIN_TABLE_SIZE, maxD));
+
+  return {
+    x: sx > 0 ? start.x : start.x + start.w - d,
+    y: sy > 0 ? start.y : start.y + start.h - d,
+    w: d,
+    h: d
+  };
+
+}
+
+function startResize(element, dir, event) {
+
+  const isTable = !!element.dataset.tableId;
+  const start = elGeom(element);
+  const min = minSizeFor(element);
+  const startX = event.clientX;
+  const startY = event.clientY;
+
+  let geom = start;
+  let changed = false;
+
+  function onMove(e) {
+
+    const dx = (e.clientX - startX) / currentZoom;
+    const dy = (e.clientY - startY) / currentZoom;
+
+    geom = isTable
+      ? computeTableResize(start, dir, dx, dy, e.altKey)
+      : computeRectResize(start, dir, dx, dy, e.altKey, e.shiftKey, min);
+
+    changed = true;
+
+    applyGeomToElement(element, geom);
+    selectionOverlay.classList.toggle("is-invalid", overlapsOthers(element, geom, 0));
+    syncSelectionOverlay();
+    updateInspector();
+
+  }
+
+  async function onEnd() {
+
+    document.removeEventListener("pointermove", onMove);
+    document.removeEventListener("pointerup", onEnd);
+    document.removeEventListener("pointercancel", onEnd);
+
+    selectionOverlay.classList.remove("is-invalid");
+
+    if (!changed || sameGeom(start, geom)) return;
+
+    if (overlapsOthers(element, geom, 0)) {
+
+      applyGeomToElement(element, start);
+      syncSelectionOverlay();
+      updateInspector();
+      showToast("縮放後會壓到其他物件，已還原", "error");
+      return;
+
+    }
+
+    await commitGeometry(element, start, geom);
+
+  }
+
+  document.addEventListener("pointermove", onMove);
+  document.addEventListener("pointerup", onEnd);
+  document.addEventListener("pointercancel", onEnd);
+
+}
+
+selectionOverlay.addEventListener("pointerdown", function(event) {
+
+  const handle = event.target.closest(".sel-handle");
+
+  if (!handle || !selectedElement) return;
+  if (event.button !== 0 && event.pointerType === "mouse") return;
+
+  event.preventDefault();
+  event.stopPropagation();
+
+  startResize(selectedElement, handle.dataset.handle, event);
+
+});
+
+/* ---------- 桌型（標準桌／大桌）與統一桌子大小 ---------- */
+
+const inspTypeLabel = document.getElementById("inspTypeLabel");
+const inspType = document.getElementById("inspType");
+
+// 以圓心不動的方式換桌型；壓到其他物件就拒絕
+function centeredSize(element, d) {
+
+  const g = elGeom(element);
+  const cx = g.x + g.w / 2;
+  const cy = g.y + g.h / 2;
+
+  return {
+    x: clamp(Math.round(cx - d / 2), 0, CANVAS_WIDTH - d),
+    y: clamp(Math.round(cy - d / 2), 0, CANVAS_HEIGHT - d),
+    w: d,
+    h: d
+  };
+
+}
+
+inspType.addEventListener("change", async function() {
+
+  const element = selectedElement;
+  if (!element || !element.dataset.tableId) return;
+
+  await tryApplyGeometry(element, centeredSize(element, Number(inspType.value)));
+
+});
+
+// 一般桌 → 標準桌，類別含「主桌」→ 大桌。先縮小再放大，放大時壓到別人就略過
+async function normalizeTableSizes() {
+
+  const jobs = Array.from(floorCanvas.querySelectorAll(".round-table")).map(function(el) {
+    const table = tableData.find(function(t) { return t.id === el.dataset.tableId; });
+    return { el: el, target: isMainTable(table) ? MAIN_TABLE_SIZE : DEFAULT_TABLE_SIZE };
+  }).filter(function(j) { return j.el.offsetWidth !== j.target; });
+
+  if (jobs.length === 0) {
+    showToast("所有桌子都已經是標準尺寸");
+    return;
+  }
+
+  jobs.sort(function(a, b) { return (a.target - a.el.offsetWidth) - (b.target - b.el.offsetWidth); });
+
+  let done = 0;
+  let skipped = 0;
+
+  for (const job of jobs) {
+    const ok = await tryApplyGeometry(job.el, centeredSize(job.el, job.target));
+    if (ok) done++; else skipped++;
+  }
+
+  showToast("已統一 " + done + " 桌的大小" +
+    (skipped ? "；" + skipped + " 桌放大會壓到其他物件，請先把周圍的桌子挪開再按一次" : ""),
+    skipped ? "error" : undefined);
+
+}
+
+document.getElementById("normalizeTablesButton")
+  .addEventListener("click", normalizeTableSizes);
+
+/* ---------- 數值面板 ---------- */
+
+async function applyInspectorValues() {
+
+  const element = selectedElement;
+  if (!element) return;
+
+  const isTable = !!element.dataset.tableId;
+  const min = minSizeFor(element);
+
+  const nx = Number(inspX.value);
+  const ny = Number(inspY.value);
+  const nw = Number(inspW.value);
+  const nh = Number(inspH.value);
+
+  if (![nx, ny, nw, nh].every(Number.isFinite)) {
+    updateInspector();
+    return;
+  }
+
+  let w;
+  let h;
+
+  if (isTable) {
+    w = h = clamp(Math.round(nw), MIN_TABLE_SIZE, MAX_TABLE_SIZE);
+  } else {
+    w = clamp(Math.round(nw), min, CANVAS_WIDTH);
+    h = clamp(Math.round(nh), min, CANVAS_HEIGHT);
+  }
+
+  await tryApplyGeometry(element, {
+    x: clamp(Math.round(nx), 0, CANVAS_WIDTH - w),
+    y: clamp(Math.round(ny), 0, CANVAS_HEIGHT - h),
+    w: w,
+    h: h
+  });
+
+}
+
+[inspX, inspY, inspW, inspH].forEach(function(input) {
+  input.addEventListener("change", applyInspectorValues);
+});
+
+rotateItemButton.addEventListener("click", async function() {
+
+  const element = selectedElement;
+  if (!element || element.dataset.tableId) return;
+
+  const g = elGeom(element);
+  const w = Math.min(g.h, CANVAS_WIDTH);
+  const h = Math.min(g.w, CANVAS_HEIGHT);
+
+  // 以中心點為基準旋轉
+  await tryApplyGeometry(element, {
+    x: clamp(snap(g.x + g.w / 2 - w / 2), 0, CANVAS_WIDTH - w),
+    y: clamp(snap(g.y + g.h / 2 - h / 2), 0, CANVAS_HEIGHT - h),
+    w: w,
+    h: h
+  });
+
+});
+
+resetSizeButton.addEventListener("click", async function() {
+
+  const element = selectedElement;
+  if (!element) return;
+
+  const g = elGeom(element);
+  let w;
+  let h;
+
+  if (element.dataset.tableId) {
+
+    w = h = DEFAULT_TABLE_SIZE;
+
+  } else {
+
+    const item = floorItems.find(i => i.id === element.dataset.itemId);
+    const base = ITEM_SIZES[item ? item.item_type : "stage"];
+
+    // 通道保持目前的橫／直方向
+    const vertical = item && item.item_type === "aisle" && g.h > g.w;
+    w = vertical ? base.height : base.width;
+    h = vertical ? base.width : base.height;
+
+  }
+
+  await tryApplyGeometry(element, {
+    x: clamp(g.x, 0, CANVAS_WIDTH - w),
+    y: clamp(g.y, 0, CANVAS_HEIGHT - h),
+    w: w,
+    h: h
+  });
+
+});
+
+/* ---------- 鍵盤：方向鍵微調、Delete 刪除、Ctrl+Z 復原 ---------- */
+
+function isTypingTarget(target) {
+
+  const tag = ((target && target.tagName) || "").toLowerCase();
+
+  return tag === "input" || tag === "textarea" || tag === "select" ||
+    !!(target && target.isContentEditable);
+
+}
+
+function anyModalOpen() {
+
+  return ["autoSeatModal", "addGuestModal", "seatWizardModal", "rulesModal"]
+    .some(function(id) {
+      const box = document.getElementById(id);
+      return box && !box.hidden;
+    });
+
+}
+
+let nudgeTimer = null;
+let nudgeStart = null;
+let nudgeElement = null;
+
+async function commitNudge() {
+
+  const element = nudgeElement;
+  const from = nudgeStart;
+
+  nudgeTimer = null;
+  nudgeElement = null;
+  nudgeStart = null;
+
+  if (!element || !element.isConnected || !from) return;
+
+  const to = elGeom(element);
+
+  if (sameGeom(from, to)) return;
+
+  if (overlapsOthers(element, to, 0)) {
+
+    applyGeomToElement(element, from);
+    syncSelectionOverlay();
+    updateInspector();
+    showToast("這個位置會壓到其他物件，已還原", "error");
+    return;
+
+  }
+
+  await commitGeometry(element, from, to);
+
+}
+
+const ARROW_KEYS = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1]
+};
+
+let spaceDown = false;
+
+document.addEventListener("keydown", function(event) {
+
+  if (isTypingTarget(event.target) || anyModalOpen()) return;
+
+  if (event.code === "Space") {
+    spaceDown = true;
+    floorViewport.classList.add("is-pan-ready");
+    event.preventDefault();
+    return;
+  }
+
+  if ((event.ctrlKey || event.metaKey) && !event.shiftKey &&
+      event.key.toLowerCase() === "z") {
+    event.preventDefault();
+    undoAction();
+    return;
+  }
+
+  if (!selectedElement) return;
+
+  if (ARROW_KEYS[event.key]) {
+
+    event.preventDefault();
+
+    if (nudgeTimer === null) {
+      nudgeElement = selectedElement;
+      nudgeStart = elGeom(selectedElement);
+    } else {
+      clearTimeout(nudgeTimer);
+    }
+
+    const step = event.shiftKey ? 10 : 1;
+    const g = elGeom(selectedElement);
+
+    g.x = clamp(g.x + ARROW_KEYS[event.key][0] * step, 0, CANVAS_WIDTH - g.w);
+    g.y = clamp(g.y + ARROW_KEYS[event.key][1] * step, 0, CANVAS_HEIGHT - g.h);
+
+    applyGeomToElement(selectedElement, g);
+    syncSelectionOverlay();
+    updateInspector();
+
+    nudgeTimer = setTimeout(commitNudge, 450);
+    return;
+
+  }
+
+  if (event.key === "Delete" || event.key === "Backspace") {
+    event.preventDefault();
+    deleteSelectedButton.click();
+  }
+
+});
+
+document.addEventListener("keyup", function(event) {
+
+  if (event.code === "Space") {
+    spaceDown = false;
+    floorViewport.classList.remove("is-pan-ready");
+  }
+
+});
+
+/* ---------- 畫布平移：空白鍵＋拖曳，或按住滑鼠中鍵拖曳 ---------- */
+
+floorViewport.addEventListener("pointerdown", function(event) {
+
+  const wantsPan =
+    (event.pointerType === "mouse" && event.button === 1) ||
+    (event.button === 0 && spaceDown);
+
+  if (!wantsPan) return;
+
+  event.preventDefault();
+  event.stopPropagation();
+
+  const startX = event.clientX;
+  const startY = event.clientY;
+  const startLeft = floorViewport.scrollLeft;
+  const startTop = floorViewport.scrollTop;
+
+  floorViewport.classList.add("is-panning");
+
+  function onMove(e) {
+    floorViewport.scrollLeft = startLeft - (e.clientX - startX);
+    floorViewport.scrollTop = startTop - (e.clientY - startY);
+  }
+
+  function onEnd() {
+    document.removeEventListener("pointermove", onMove);
+    document.removeEventListener("pointerup", onEnd);
+    document.removeEventListener("pointercancel", onEnd);
+    floorViewport.classList.remove("is-panning");
+  }
+
+  document.addEventListener("pointermove", onMove);
+  document.addEventListener("pointerup", onEnd);
+  document.addEventListener("pointercancel", onEnd);
+
+}, true);
+
+floorViewport.addEventListener("mousedown", function(event) {
+  if (event.button === 1) event.preventDefault();
+});
 
 // 點一下空白處取消選取
 floorCanvas.addEventListener("pointerdown", function(event) {
@@ -832,8 +1575,9 @@ function renderFloor() {
     const assigned = getGuestCountForTable(table.id);
     const fallback = fallbackPositions.get(table.id) || getDefaultTablePosition(index);
 
-    const x = table.pos_x ?? fallback.x;
-    const y = table.pos_y ?? fallback.y;
+    const tableSize = getTableSize(table);
+    const x = clamp(table.pos_x ?? fallback.x, 0, CANVAS_WIDTH - tableSize);
+    const y = clamp(table.pos_y ?? fallback.y, 0, CANVAS_HEIGHT - tableSize);
 
     const element = document.createElement("div");
 
@@ -849,8 +1593,7 @@ function renderFloor() {
     if (table.capacity > 0 && assigned >= table.capacity) {
       element.classList.add("is-full");
     }
-    element.style.left = x + "px";
-    element.style.top = y + "px";
+    applyGeomToElement(element, { x: x, y: y, w: tableSize, h: tableSize });
 
     if (table.category) element.dataset.category = table.category;
 
@@ -926,16 +1669,7 @@ function renderFloor() {
     element.className = item.item_type + "-item";
     element.dataset.itemId = item.id;
     element.textContent = item.label || ITEM_LABELS[item.item_type];
-    element.style.left = item.pos_x + "px";
-    element.style.top = item.pos_y + "px";
-
-    if (item.item_type === "aisle") {
-      applyAisleShape(
-        element,
-        item.width || ITEM_SIZES.aisle.width,
-        item.is_vertical
-      );
-    }
+    applyItemGeometry(element, item);
 
     floorCanvas.appendChild(element);
     makeDraggable(element, "item", item.id);
@@ -956,7 +1690,8 @@ function renderFloor() {
   fitCanvasHeight();
   updateEmptyState();
   updateTableCount();
-  updateAisleControls();
+  updateInspector();
+  syncSelectionOverlay();
   updateRoundTableSelectionState();
 
 }
@@ -964,20 +1699,11 @@ function renderFloor() {
 // 舞台、入口、通道在畫布上佔的大小（依資料算，不用等畫出來）
 function floorItemRect(item) {
 
-  const base = ITEM_SIZES[item.item_type] || ITEM_SIZES.stage;
-  let w = base.width;
-  let h = base.height;
-
-  if (item.item_type === "aisle") {
-    const length = item.width || ITEM_SIZES.aisle.width;
-    if (item.is_vertical) { w = ITEM_SIZES.aisle.height; h = length; }
-    else { w = length; h = ITEM_SIZES.aisle.height; }
-  }
-
+  const dims = getItemDims(item);
   const x = item.pos_x || 0;
   const y = item.pos_y || 0;
 
-  return { l: x, t: y, r: x + w, b: y + h };
+  return { l: x, t: y, r: x + dims.w, b: y + dims.h };
 
 }
 
@@ -997,7 +1723,7 @@ function computeFallbackPositions() {
     if (t.pos_x === null || t.pos_x === undefined) return;
     occupied.push({
       l: t.pos_x, t: t.pos_y || 0,
-      r: t.pos_x + TABLE_SIZE, b: (t.pos_y || 0) + TABLE_SIZE
+      r: t.pos_x + getTableSize(t), b: (t.pos_y || 0) + getTableSize(t)
     });
   });
 
@@ -1028,12 +1754,12 @@ function renderDatabaseTables() {
 function findAvailablePosition(width, height) {
 
   const startX = clamp(
-    (floorViewport.scrollLeft + floorViewport.clientWidth / 2) / currentZoom - width / 2,
+    viewportCenterInCanvas().x - width / 2,
     0, CANVAS_WIDTH - width
   );
 
   const startY = clamp(
-    (floorViewport.scrollTop + floorViewport.clientHeight / 2) / currentZoom - height / 2,
+    viewportCenterInCanvas().y - height / 2,
     0, CANVAS_HEIGHT - height
   );
 
@@ -1138,7 +1864,8 @@ async function addFloorItem(type) {
     label: ITEM_LABELS[type],
     pos_x: position.left,
     pos_y: position.top,
-    width: type === "aisle" ? size.width : null
+    width: size.width,
+    height: size.height
   };
 
   try {
@@ -1173,114 +1900,8 @@ addAisleButton.addEventListener("click", () => addFloorItem("aisle"));
 
 
 /* =========================================
-   12. 通道長度調整與刪除
+   12. 刪除場地物件
 ========================================= */
-
-let aisleWidthBeforeChange = null;
-
-aisleLength.addEventListener("pointerdown", function() {
-
-  if (selectedElement && selectedElement.classList.contains("aisle-item")) {
-    aisleWidthBeforeChange = getAisleLength(selectedElement);
-  }
-
-});
-
-aisleLength.addEventListener("input", function() {
-
-  if (!selectedElement || !selectedElement.classList.contains("aisle-item")) {
-    return;
-  }
-
-  const value = Number(aisleLength.value);
-
-  applyAisleShape(
-    selectedElement,
-    value,
-    selectedElement.classList.contains("is-vertical")
-  );
-  aisleLengthValue.textContent = value + " px";
-
-});
-
-// 放開滑桿時才儲存一次
-aisleLength.addEventListener("change", async function() {
-
-  if (!selectedElement || !selectedElement.dataset.itemId) return;
-
-  const id = selectedElement.dataset.itemId;
-  const value = Number(aisleLength.value);
-
-  try {
-
-    await saveItemWidth(id, value);
-
-    if (aisleWidthBeforeChange !== null && aisleWidthBeforeChange !== value) {
-      pushUndo({ type: "resize", id: id, width: aisleWidthBeforeChange });
-    }
-
-    aisleWidthBeforeChange = null;
-
-  } catch (error) {
-
-    console.error(error);
-    showToast("儲存失敗：" + error.message, "error");
-
-  }
-
-});
-
-rotateAisleButton.addEventListener("click", async function() {
-
-  if (!selectedElement || !selectedElement.classList.contains("aisle-item")) return;
-
-  const element = selectedElement;
-  const id = element.dataset.itemId;
-  const length = getAisleLength(element);
-
-  const wasVertical = element.classList.contains("is-vertical");
-  const oldLeft = element.offsetLeft;
-  const oldTop = element.offsetTop;
-
-  // 以中心點為基準旋轉，再限制在場地範圍內
-  const centerX = oldLeft + element.offsetWidth / 2;
-  const centerY = oldTop + element.offsetHeight / 2;
-
-  applyAisleShape(element, length, !wasVertical);
-
-  const newLeft = clamp(
-    snap(centerX - element.offsetWidth / 2), 0, CANVAS_WIDTH - element.offsetWidth
-  );
-  const newTop = clamp(
-    snap(centerY - element.offsetHeight / 2), 0, CANVAS_HEIGHT - element.offsetHeight
-  );
-
-  element.style.left = newLeft + "px";
-  element.style.top = newTop + "px";
-
-  updateAisleControls();
-
-  try {
-
-    await saveItemRotation(id, !wasVertical);
-    await savePosition("item", id, newLeft, newTop);
-
-    pushUndo({
-      type: "rotate", id: id, vertical: wasVertical, x: oldLeft, y: oldTop
-    });
-
-    if (!canSaveRotation) {
-      showToast("通道方向尚未能儲存，重新整理後會恢復橫放（需先執行 SQL）", "error");
-    }
-
-  } catch (error) {
-
-    console.error(error);
-    showToast("儲存失敗：" + error.message, "error");
-
-  }
-
-});
 
 deleteSelectedButton.addEventListener("click", async function() {
 
@@ -1351,52 +1972,91 @@ deleteSelectedButton.addEventListener("click", async function() {
    13. 場地縮放
 ========================================= */
 
-function updateZoom() {
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 3;
+const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2, 2.5, 3];
 
-  const centerX =
-    (floorViewport.scrollLeft + floorViewport.clientWidth / 2) / currentZoom;
+// 以 anchor（螢幕座標）為中心縮放；沒給就以畫面中心。縮放時該點在畫布上的位置不會跑掉
+function setZoom(next, anchor) {
 
-  const centerY =
-    (floorViewport.scrollTop + floorViewport.clientHeight / 2) / currentZoom;
+  next = clamp(Math.round(next * 1000) / 1000, MIN_ZOOM, MAX_ZOOM);
 
-  floorCanvas.style.zoom = currentZoom;
+  const vr = floorViewport.getBoundingClientRect();
+  const ax = anchor ? anchor.x : vr.left + vr.width / 2;
+  const ay = anchor ? anchor.y : vr.top + vr.height / 2;
 
-  zoomLevel.textContent = Math.round(currentZoom * 100) + "%";
+  const before = floorCanvas.getBoundingClientRect();
+  const cx = (ax - before.left) / currentZoom;
+  const cy = (ay - before.top) / currentZoom;
 
-  requestAnimationFrame(function() {
+  currentZoom = next;
+  floorCanvas.style.zoom = next;
 
-    floorViewport.scrollLeft =
-      centerX * currentZoom - floorViewport.clientWidth / 2;
+  zoomLevel.textContent = Math.round(next * 100) + "%";
+  zoomSlider.value = Math.round(next * 100);
 
-    floorViewport.scrollTop =
-      centerY * currentZoom - floorViewport.clientHeight / 2;
+  const after = floorCanvas.getBoundingClientRect();
 
-  });
+  floorViewport.scrollLeft += (after.left + cx * next) - ax;
+  floorViewport.scrollTop += (after.top + cy * next) - ay;
+
+  syncSelectionOverlay();
 
 }
 
+function updateZoom() {
+  setZoom(currentZoom);
+}
+
 zoomInButton.addEventListener("click", function() {
-  currentZoom = Math.min(2, Math.round((currentZoom + 0.1) * 10) / 10);
-  updateZoom();
+  const next = ZOOM_STEPS.find(function(z) { return z > currentZoom + 0.001; });
+  setZoom(next || MAX_ZOOM);
 });
 
 zoomOutButton.addEventListener("click", function() {
-  currentZoom = Math.max(0.3, Math.round((currentZoom - 0.1) * 10) / 10);
-  updateZoom();
+  const smaller = ZOOM_STEPS.filter(function(z) { return z < currentZoom - 0.001; });
+  setZoom(smaller.length ? smaller[smaller.length - 1] : MIN_ZOOM);
 });
 
-// 縮到剛好看得到整個場地
-document.getElementById("zoomFit").addEventListener("click", function() {
+zoomSlider.addEventListener("input", function() {
+  setZoom(Number(zoomSlider.value) / 100);
+});
 
-  const fit = Math.min(
-    floorViewport.clientWidth / CANVAS_WIDTH,
-    floorViewport.clientHeight / CANVAS_HEIGHT
+zoomResetButton.addEventListener("click", function() {
+  setZoom(1);
+});
+
+// Ctrl（Mac 為 ⌘）＋滾輪，或觸控板雙指縮放：以滑鼠位置為中心
+floorViewport.addEventListener("wheel", function(event) {
+
+  if (!(event.ctrlKey || event.metaKey)) return;
+
+  event.preventDefault();
+
+  setZoom(
+    currentZoom * Math.exp(-event.deltaY * 0.0015),
+    { x: event.clientX, y: event.clientY }
   );
 
-  currentZoom = Math.max(0.3, Math.min(1.5, Math.floor(fit * 10) / 10));
-  updateZoom();
+}, { passive: false });
 
-});
+// 直式畫布：依寬度放到最大（最多 140%），高度靠網頁往下捲動，桌子才夠大好拖曳
+function fitZoomToViewport() {
+
+  if (floorViewport.clientWidth < 50) return;
+
+  const pad = 24;
+
+  const fit = Math.min((floorViewport.clientWidth - pad) / CANVAS_WIDTH, 1.4);
+
+  setZoom(Math.floor(fit * 100) / 100);
+
+  floorViewport.scrollLeft = 0;
+  floorViewport.scrollTop = 0;
+
+}
+
+document.getElementById("zoomFit").addEventListener("click", fitZoomToViewport);
 
 
 /* =========================================
@@ -1484,9 +2144,27 @@ async function loadSeatingData() {
   // 先嘗試連同位置欄位一起讀；若資料庫還沒加欄位，改用舊的讀法
   let tableResult = await supabaseClient
     .from("wedding_tables")
-    .select("id, table_number, table_name, category, capacity, pos_x, pos_y")
+    .select("id, table_number, table_name, category, capacity, pos_x, pos_y, size")
     .eq("wedding_id", currentWeddingId)
     .order("table_number", { ascending: true });
+
+  canSaveTableSize = true;
+
+  if (tableResult.error) {
+
+    // 可能只是還沒加 size 欄位：先試試不含 size 的讀法
+    const noSize = await supabaseClient
+      .from("wedding_tables")
+      .select("id, table_number, table_name, category, capacity, pos_x, pos_y")
+      .eq("wedding_id", currentWeddingId)
+      .order("table_number", { ascending: true });
+
+    if (!noSize.error) {
+      tableResult = noSize;
+      canSaveTableSize = false;
+    }
+
+  }
 
   if (tableResult.error) {
 
@@ -1506,9 +2184,27 @@ async function loadSeatingData() {
 
   let itemResult = await supabaseClient
     .from("wedding_floor_items")
-    .select("id, item_type, label, pos_x, pos_y, width, is_vertical")
+    .select("id, item_type, label, pos_x, pos_y, width, height, is_vertical")
     .eq("wedding_id", currentWeddingId)
     .order("created_at", { ascending: true });
+
+  canSaveItemSize = true;
+
+  // 還沒加 height 欄位時，改用舊的讀法（通道只存長度，舞台／入口大小無法儲存）
+  if (itemResult.error) {
+
+    const noHeight = await supabaseClient
+      .from("wedding_floor_items")
+      .select("id, item_type, label, pos_x, pos_y, width, is_vertical")
+      .eq("wedding_id", currentWeddingId)
+      .order("created_at", { ascending: true });
+
+    if (!noHeight.error) {
+      itemResult = noHeight;
+      canSaveItemSize = false;
+    }
+
+  }
 
   // 資料庫還沒加 is_vertical 欄位時，改用舊的讀法（通道只能橫放）
 // =========================================
@@ -2412,6 +3108,69 @@ function updateGuide() {
 
   if (next) next.classList.add("is-next");
 
+  // 沒手動點過步驟列時，自動跳到目前該做的步驟
+  if (!stepPinned) {
+    setStep(step === "1" || step === "!" ? 1 : step === "2" ? 2 : 3);
+  }
+
+  renderIssuePanel();
+
+}
+
+/* =========================================
+   步驟列（① 排場地 → ② 排人 → ③ 輸出）與右側檢查清單
+========================================= */
+
+let activeStep = 1;
+let stepPinned = false;
+
+function setStep(n) {
+
+  activeStep = n;
+
+  document.querySelectorAll(".step-tab").forEach(function(b) {
+    b.classList.toggle("is-active", Number(b.dataset.step) === n);
+  });
+
+  document.querySelectorAll(".floor-actions .action-group").forEach(function(g) {
+    g.hidden = Number(g.dataset.step) !== n;
+  });
+
+}
+
+document.querySelectorAll(".step-tab").forEach(function(b) {
+  b.addEventListener("click", function() {
+    stepPinned = true;
+    setStep(Number(b.dataset.step));
+  });
+});
+
+function renderIssuePanel() {
+
+  const box = document.getElementById("issuePanel");
+  if (!box) return;
+
+  let issues = [];
+
+  try {
+    issues = checkSeatingIssues();
+  } catch (error) {
+    console.error(error);
+  }
+
+  // 桌子大小不一致（不是標準桌也不是大桌）
+  const oddSize = Array.from(floorCanvas.querySelectorAll(".round-table")).filter(function(el) {
+    return el.offsetWidth !== DEFAULT_TABLE_SIZE && el.offsetWidth !== MAIN_TABLE_SIZE;
+  }).length;
+
+  if (oddSize > 0) {
+    issues.push(oddSize + " 桌的大小不是標準桌／大桌，可按「統一桌子大小」");
+  }
+
+  box.innerHTML = issues.length === 0
+    ? '<p class="issue-ok">✓ 目前沒有發現問題</p>'
+    : '<ul>' + issues.map(function(t) { return '<li>' + escapeHTML(t) + '</li>'; }).join("") + '</ul>';
+
 }
 
 function updateSeatingStats() {
@@ -3153,7 +3912,173 @@ function getSeatedGuestsByTable() {
 
 }
 
+/* =========================================
+   輸出前的座位建議檢查（參考婚宴座位安排常見錯誤）
+   - 還沒入座的賓客、超過桌容量
+   - 同行的人被拆到不同桌
+   - 「不要同桌」的規則被違反、「要同桌」的規則沒做到
+   - 主家席（類別為「主桌」）沒有設、或離舞台太遠
+========================================= */
+
+function isMainTable(table) {
+  return !!table && String(table.category || "").indexOf("主桌") !== -1;
+}
+
+function checkSeatingIssues() {
+
+  const issues = [];
+
+  const unseated = guestData.filter(function(g) { return !g.table_id; });
+  if (unseated.length > 0) {
+    issues.push("還有 " + unseated.length + " 位賓客沒有安排桌次");
+  }
+
+  tableData.forEach(function(table) {
+    const count = guestData.filter(function(g) { return g.table_id === table.id; }).length;
+    if (table.capacity > 0 && count > table.capacity) {
+      issues.push(getTableName(table) + " 超過桌容量（" + count + " / " + table.capacity + " 人）");
+    }
+  });
+
+  // 同行群組：名字用群組裡的第一位
+  const byGroup = {};
+  guestData.forEach(function(g) {
+    (byGroup[g.group_id] = byGroup[g.group_id] || []).push(g);
+  });
+
+  function groupName(id) {
+    const members = byGroup[id] || [];
+    return members.length ? members[0].name + (members.length > 1 ? "等" + members.length + "人" : "") : "（未知）";
+  }
+
+  function tablesOf(id) {
+    return new Set((byGroup[id] || []).filter(function(g) { return g.table_id; })
+      .map(function(g) { return g.table_id; }));
+  }
+
+  Object.keys(byGroup).forEach(function(id) {
+    if (byGroup[id].length < 2) return;
+    if (tablesOf(id).size > 1) {
+      issues.push("同行的 " + groupName(id) + " 被分到不同桌");
+    }
+  });
+
+  ruleData.forEach(function(r) {
+    const ta = tablesOf(r.group_a);
+    const tb = tablesOf(r.group_b);
+    if (ta.size === 0 || tb.size === 0) return;
+
+    const shared = Array.from(ta).some(function(t) { return tb.has(t); });
+
+    if (r.rule_type === "apart" && shared) {
+      issues.push(groupName(r.group_a) + " 和 " + groupName(r.group_b) + " 設定「不要同桌」，但被排在同一桌");
+    }
+    if (r.rule_type === "together" && !shared) {
+      issues.push(groupName(r.group_a) + " 和 " + groupName(r.group_b) + " 設定「要同桌」，但不在同一桌");
+    }
+  });
+
+  // 主家席：要有，且在最靠近舞台的幾桌之內
+  const mainTables = tableData.filter(isMainTable);
+
+  if (tableData.length > 0 && mainTables.length === 0) {
+    issues.push("沒有任何桌子的類別是「主桌」（主家席），圖上無法標示");
+  } else {
+
+    const stageEl = floorCanvas.querySelector(".stage-item");
+
+    if (stageEl && mainTables.length > 0) {
+
+      const sx = stageEl.offsetLeft + stageEl.offsetWidth / 2;
+      const sy = stageEl.offsetTop + stageEl.offsetHeight / 2;
+
+      const ranked = Array.from(floorCanvas.querySelectorAll(".round-table"))
+        .map(function(el) {
+          return {
+            id: el.dataset.tableId,
+            d: Math.hypot(el.offsetLeft + el.offsetWidth / 2 - sx, el.offsetTop + el.offsetHeight / 2 - sy)
+          };
+        })
+        .sort(function(a, b) { return a.d - b.d; });
+
+      const nearest = new Set(ranked.slice(0, Math.max(2, mainTables.length + 1)).map(function(r) { return r.id; }));
+
+      mainTables.forEach(function(table) {
+        if (ranked.some(function(r) { return r.id === table.id; }) && !nearest.has(table.id)) {
+          issues.push(getTableName(table) + "（主家席）離舞台偏遠，通常主家席會靠近舞台");
+        }
+      });
+
+    }
+
+  }
+
+  return issues;
+
+}
+
+// 有提醒事項就列出來問要不要繼續輸出；回傳 true 表示繼續
+function confirmSeatingIssues() {
+
+  const issues = checkSeatingIssues();
+
+  if (issues.length === 0) return true;
+
+  const shown = issues.slice(0, 10).map(function(t) { return "・" + t; }).join("\n");
+  const more = issues.length > 10 ? "\n…還有 " + (issues.length - 10) + " 項" : "";
+
+  return window.confirm("輸出前提醒（共 " + issues.length + " 項）：\n\n" + shown + more + "\n\n仍要繼續輸出嗎？");
+
+}
+
+/* =========================================
+   賓客名單（展示版）：只有桌號與姓名
+   不含葷素、類別、人數統計、未入座名單等內部資訊
+========================================= */
+
+function printGuestDisplay() {
+
+  if (!confirmSeatingIssues()) return;
+
+  const rows = getSeatedGuestsByTable().filter(function(row) { return row.guests.length > 0; });
+
+  if (rows.length === 0) {
+    showToast("還沒有任何賓客入座", "error");
+    return;
+  }
+
+  const cards = rows.map(function(row) {
+    return '<div class="print-table-card"><div class="print-table-head"><strong>' +
+      escapeHTML(getTableName(row.table)) + '</strong></div><ul>' +
+      row.guests.map(function(g) { return '<li>' + escapeHTML(g.name) + '</li>'; }).join("") +
+      '</ul></div>';
+  }).join("");
+
+  const area = document.createElement("div");
+  area.id = "printArea";
+  area.className = "guest-display-print";
+  area.innerHTML = '<section class="print-page print-last"><h1>婚宴座位表</h1>' +
+    '<div class="print-table-grid">' + cards + '</div></section>';
+
+  document.body.appendChild(area);
+
+  function cleanup() {
+    area.remove();
+    window.removeEventListener("afterprint", cleanup);
+  }
+
+  window.addEventListener("afterprint", cleanup);
+
+  setTimeout(function() { window.print(); }, 150);
+
+}
+
+document.getElementById("printGuestDisplayButton")
+  .addEventListener("click", printGuestDisplay);
+
 function printSeatingChart() {
+
+  if (!confirmSeatingIssues()) return;
 
   const elements = Array.from(floorCanvas.querySelectorAll(FLOOR_SELECTOR));
 
@@ -3172,17 +4097,37 @@ function printSeatingChart() {
     maxY = Math.max(maxY, el.offsetTop + el.offsetHeight);
   });
 
-  // 四周預留 50px，避免入口、通道貼近列印邊界
-minX = Math.max(0, minX - 50);
-minY = Math.max(0, minY - 50);
-maxX += 50;
-maxY += 50;
+  // 四周只留 16px（讓場地圖盡量放大，仍避免入口、通道貼到列印邊界）
+  minX = Math.max(0, minX - 16);
+  minY = Math.max(0, minY - 16);
+  maxX += 16;
+  maxY += 16;
 
   const boxWidth = maxX - minX;
   const boxHeight = maxY - minY;
 
-  // A4 橫式可印範圍約 1040 × 600 px
-  const scale = Math.min(1040 / boxWidth, 600 / boxHeight, 1.2);
+  // 場地圖固定印在第 1 頁：A4 橫式、直式各算一次放大倍率，挑放得比較大的。
+  // 桌子少 → 圖放大；桌子多（畫面變高）→ 自動縮小或改直式，整張圖保證留在同一頁內
+  const PRINT_MARGIN_MM = 8;
+  const printTitleBlock = 22 * 1.3 + 8 + 12;   // 標題字級 + 下方間距 + 安全空間
+
+  function printRegion(landscape) {
+    const pw = ((landscape ? 297 : 210) - PRINT_MARGIN_MM * 2) * MM_TO_PX;
+    const ph = ((landscape ? 210 : 297) - PRINT_MARGIN_MM * 2) * MM_TO_PX;
+    return {
+      pageH: Math.floor(ph) - 8,                 // 第 1 頁整頁高（留 8px 避免誤差多出空白頁）
+      w: pw - 8,
+      h: ph - printTitleBlock - 12
+    };
+  }
+
+  const landRegion = printRegion(true);
+  const portRegion = printRegion(false);
+  const landScale = Math.min(landRegion.w / boxWidth, landRegion.h / boxHeight);
+  const portScale = Math.min(portRegion.w / boxWidth, portRegion.h / boxHeight);
+  const landscape = landScale >= portScale;
+  const printReg = landscape ? landRegion : portRegion;
+  const scale = landscape ? landScale : portScale;
 
   const inner = document.createElement("div");
   inner.className = "print-chart-inner";
@@ -3199,8 +4144,13 @@ maxY += 50;
 
   const wrap = document.createElement("div");
   wrap.className = "print-chart-wrap";
-  wrap.style.width = Math.ceil(boxWidth * scale) + "px";
-  wrap.style.height = Math.ceil(boxHeight * scale) + "px";
+  wrap.style.width = Math.floor(boxWidth * scale) + "px";
+  wrap.style.height = Math.floor(boxHeight * scale) + "px";
+  wrap.style.overflow = "hidden";   // 超出範圍的空白畫布不可以溢到下一頁
+  // 整張圖當成「不可切開的一塊」：否則瀏覽器會用縮放前的版面高度，把下排的桌子在分頁處切開
+  wrap.style.display = "inline-block";
+  wrap.style.verticalAlign = "top";
+  wrap.style.breakInside = "avoid";
   wrap.appendChild(inner);
 
   const rows = getSeatedGuestsByTable();
@@ -3248,11 +4198,11 @@ maxY += 50;
   area.id = "printArea";
 
   area.innerHTML = `
-    <section class="print-page">
-      <h1>婚宴座位圖</h1>
+    <section class="print-page print-chart-page" style="height:${printReg.pageH}px;overflow:hidden;text-align:center">
+      <h1>婚宴座位圖（內部版）</h1>
     </section>
     <section class="print-page">
-      <h2>各桌名單</h2>
+      <h2>各桌名單（內部版・含葷素）</h2>
       <div class="print-table-grid">${tableCards}</div>
       ${unseated.length > 0
         ? `<p class="print-unseated">尚未安排（${unseated.length} 人）：${unseated.map(function(g) { return escapeHTML(g.name); }).join("、")}</p>`
@@ -3270,10 +4220,18 @@ maxY += 50;
   `;
 
   area.querySelector("h1").insertAdjacentElement("afterend", wrap);
+
+  const internalPageStyle = document.createElement("style");
+  internalPageStyle.textContent =
+    "@page { size: A4 " + (landscape ? "landscape" : "portrait") +
+    "; margin: " + PRINT_MARGIN_MM + "mm; }";
+
+  document.head.appendChild(internalPageStyle);
   document.body.appendChild(area);
 
   function cleanup() {
     area.remove();
+    internalPageStyle.remove();
     window.removeEventListener("afterprint", cleanup);
   }
 
@@ -3283,6 +4241,284 @@ maxY += 50;
   setTimeout(function() { window.print(); }, 150);
 
 }
+
+/* =========================================
+   賓客地圖列印：固定 A4、大字、向量（SVG）輸出
+   - 自動在 A4 橫式／直式中挑放得比較大的
+   - 用 SVG 縮放到頁面內，即使列印視窗改了方向或邊界，也不會被切掉
+   - 桌子保留類別文字（男方、朋友…），字級依圓桌大小自動算到放得下的最大值
+========================================= */
+
+const MM_TO_PX = 96 / 25.4;
+
+// 粗估文字寬度（以「字」為單位）：中文一個字算 1，英數字約 0.58
+function estimateEm(text) {
+
+  let em = 0;
+
+  for (const ch of String(text)) {
+    em += ch.charCodeAt(0) > 255 ? 1 : 0.58;
+  }
+
+  return Math.max(em, 1);
+
+}
+
+// 圓桌內的文字排版：桌號在上，類別（每個「・」換一行）在下，字級盡量大但必須放得進圓內
+function layoutTableText(numberText, catLines, innerRadius, targetU) {
+
+  let result = null;
+
+  for (let f1 = targetU; f1 >= 6; f1 -= 0.5) {
+
+    const f2 = catLines.length ? Math.min(f1 * 0.42, targetU * 0.5) : 0;
+    const gap = catLines.length ? f1 * 0.12 : 0;
+    const lineH = f2 * 1.2;
+    const total = f1 + gap + catLines.length * lineH;
+    const top = -total / 2;
+
+    const lines = [{ text: numberText, f: f1, yc: top + f1 / 2, isNumber: true }];
+
+    catLines.forEach(function(text, i) {
+      lines.push({ text: text, f: f2, yc: top + f1 + gap + lineH * (i + 0.5), isNumber: false });
+    });
+
+    const ok = lines.every(function(line) {
+
+      const yMax = Math.abs(line.yc) + line.f * 0.55;
+      if (yMax >= innerRadius) return false;
+
+      const available = 2 * Math.sqrt(innerRadius * innerRadius - yMax * yMax) * 0.96;
+      return estimateEm(line.text) * line.f <= available;
+
+    });
+
+    result = { lines: lines, f1: f1, f2: f2 };
+
+    if (ok) return result;
+
+  }
+
+  return result;
+
+}
+
+function printGuestMap() {
+
+  if (!confirmSeatingIssues()) return;
+
+  const elements = Array.from(floorCanvas.querySelectorAll(FLOOR_SELECTOR));
+
+  if (elements.length === 0) {
+    showToast("場地上還沒有任何物件", "error");
+    return;
+  }
+
+  // 場地內容範圍（四周留 16px，讓地圖盡量放大）
+  let minX = Infinity, minY = Infinity, maxX = 0, maxY = 0;
+
+  elements.forEach(function(el) {
+    minX = Math.min(minX, el.offsetLeft);
+    minY = Math.min(minY, el.offsetTop);
+    maxX = Math.max(maxX, el.offsetLeft + el.offsetWidth);
+    maxY = Math.max(maxY, el.offsetTop + el.offsetHeight);
+  });
+
+  minX = Math.max(0, minX - 16);
+  minY = Math.max(0, minY - 16);
+  maxX = Math.min(CANVAS_WIDTH, maxX + 16);
+  maxY = Math.min(CANVAS_HEIGHT, maxY + 16);
+
+  const boxWidth = maxX - minX;
+  const boxHeight = maxY - minY;
+
+  // A4：橫式與直式各算一次放大倍率，挑放得比較大的
+  const MARGIN_MM = 8;
+  const titleFont = 26;
+  const titleBlock = Math.round(titleFont * 1.3) + 16;
+
+  function regionFor(landscape) {
+    const w = (landscape ? 297 : 210) - MARGIN_MM * 2;
+    const h = (landscape ? 210 : 297) - MARGIN_MM * 2;
+    return { w: w * MM_TO_PX - 6, h: h * MM_TO_PX - titleBlock - 16 };
+  }
+
+  const landRegion = regionFor(true);
+  const portRegion = regionFor(false);
+  const landScale = Math.min(landRegion.w / boxWidth, landRegion.h / boxHeight);
+  const portScale = Math.min(portRegion.w / boxWidth, portRegion.h / boxHeight);
+
+  const landscape = landScale >= portScale;
+  const region = landscape ? landRegion : portRegion;
+  const scale = landscape ? landScale : portScale;
+
+  // 以下的字級計算都用「場地座標」（再乘 scale 才是紙上的像素）
+  // 沒有最小字級：桌號一律放到圓桌放得下的最大字級，全部桌子統一大小
+  const parts = [];
+  let hiddenAisleLabels = 0;
+  let hasMainTable = false;
+
+  function textTag(x, y, size, fill, text, extra) {
+    return '<text x="' + x + '" y="' + y + '" font-size="' + size +
+      '" fill="' + fill + '" text-anchor="middle"' + (extra || "") + '>' +
+      escapeHTML(text) + '</text>';
+  }
+
+  // 賓客地圖只顯示桌號（有自訂桌名就用桌名），不印類別文字
+  function tableLabel(table) {
+    return table.table_name || String(table.table_number);
+  }
+
+  // 第一輪：算每張桌子桌號放得下的最大字級，取最小值讓所有桌號一樣大
+  let tableFont = Infinity;
+
+  elements.forEach(function(el) {
+
+    if (!el.classList.contains("round-table")) return;
+
+    const table = tableData.find(function(t) { return t.id === el.dataset.tableId; });
+    if (!table) return;
+
+    const innerRadius = el.offsetWidth / 2 - 7;
+    const laid = layoutTableText(tableLabel(table), [], innerRadius, Math.max(innerRadius * 1.3, 6));
+    tableFont = Math.min(tableFont, laid.f1);
+
+  });
+
+  if (!isFinite(tableFont)) tableFont = 40;
+
+  elements.forEach(function(el) {
+
+    const x = el.offsetLeft;
+    const y = el.offsetTop;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+
+    // ---------- 圓桌：只印桌號 ----------
+    if (el.classList.contains("round-table")) {
+
+      const table = tableData.find(function(t) { return t.id === el.dataset.tableId; });
+      if (!table) return;
+
+      const ring = getComputedStyle(el).getPropertyValue("--ring").trim() || "#c9a98a";
+
+      // 主家席（類別為「主桌」）：金色粗框＋淡金底，圖上有圖例說明
+      const isMain = isMainTable(table);
+      if (isMain) hasMainTable = true;
+
+      parts.push(
+        '<circle cx="' + cx + '" cy="' + cy + '" r="' + (w / 2 - 3.5) +
+        '" fill="' + (isMain ? "#fff1cc" : "#fffdf9") + '" stroke="' + (isMain ? "#b8862e" : ring) +
+        '" stroke-width="' + (isMain ? 11 : 7) + '"/>'
+      );
+
+      parts.push(textTag(cx, cy + tableFont * 0.36, tableFont, "#6f5a45", tableLabel(table),
+        ' font-weight="600" font-family="\'Noto Serif TC\', serif"'));
+
+      return;
+
+    }
+
+    // ---------- 舞台、入口、通道 ----------
+    const item = floorItems.find(function(i) { return i.id === el.dataset.itemId; });
+    const type = item ? item.item_type : "stage";
+    const label = (item && item.label) || ITEM_LABELS[type] || "";
+
+    const vertical = type === "aisle" && h > w;
+    const along = vertical ? h : w;
+    const across = vertical ? w : h;
+    const em = estimateEm(label);
+    const fitMax = Math.min((along - 10) / em, (across - 4) / 1.25);
+
+    let rectAttrs;
+    let color;
+
+    if (type === "stage") {
+      rectAttrs = ' rx="8" fill="#e9d9c8" stroke="#b99b83" stroke-width="2"';
+      color = "#755d48";
+    } else if (type === "entrance") {
+      rectAttrs = ' rx="6" fill="#fffaf3" stroke="#b99b83" stroke-width="2" stroke-dasharray="8 5"';
+      color = "#8b745e";
+    } else {
+      rectAttrs = ' rx="5" fill="#dcd0bf" fill-opacity="0.55" stroke="#c5b39e" stroke-width="1.5" stroke-dasharray="5 4"';
+      color = "#8b7865";
+    }
+
+    // 內縮半個線寬，讓邊框完整落在物件範圍內，不會被切到
+    parts.push(
+      '<rect x="' + (x + 1) + '" y="' + (y + 1) + '" width="' + (w - 2) +
+      '" height="' + (h - 2) + '"' + rectAttrs + '/>'
+    );
+
+    // 字級：盡量大，但不超過桌號字級，且要放得進物件裡
+    const f = Math.min(tableFont, fitMax);
+
+    // 通道太細長放不下可讀的字時只印色塊
+    if (f < 8) {
+      hiddenAisleLabels++;
+      return;
+    }
+
+    parts.push(textTag(
+      cx, cy + f * 0.36, f, color, label,
+      ' font-weight="600"' +
+      (vertical ? ' transform="rotate(90 ' + cx + ' ' + cy + ')"' : "")
+    ));
+
+  });
+
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' +
+    [minX, minY, boxWidth, boxHeight].join(" ") +
+    '" preserveAspectRatio="xMidYMid meet" style="display:block;margin:0 auto;width:100%;height:auto;max-height:' +
+    Math.floor(region.h) + 'px">' + parts.join("") + '</svg>';
+
+  const area = document.createElement("div");
+  area.id = "printArea";
+  area.className = "guest-map-print";
+  area.innerHTML =
+    '<h1 style="font-size:' + titleFont + 'px">婚宴座位圖' +
+    (hasMainTable
+      ? '<span style="margin-left:18px;font-size:16px;font-weight:500;color:#9a7424">◎ 金色粗框圓桌＝主家席</span>'
+      : "") +
+    '</h1>' + svg;
+
+  const pageStyle = document.createElement("style");
+  pageStyle.textContent =
+    "@page { size: A4 " + (landscape ? "landscape" : "portrait") +
+    "; margin: " + MARGIN_MM + "mm; }";
+
+  document.head.appendChild(pageStyle);
+  document.body.appendChild(area);
+
+  function cleanup() {
+    area.remove();
+    pageStyle.remove();
+    window.removeEventListener("afterprint", cleanup);
+  }
+
+  window.addEventListener("afterprint", cleanup);
+
+  const notes = [];
+
+  notes.push("A4" + (landscape ? "橫式" : "直式") + "：只印桌號、舞台、入口、通道。");
+
+  if (hiddenAisleLabels > 0) {
+    notes.push("有通道太細放不下字，已只印色塊（可在畫布上把通道加粗）。");
+  }
+
+  notes.push("請在列印視窗選「另存為 PDF」並勾選「背景圖形」。");
+
+  showToast(notes.join(" "));
+
+  setTimeout(function() { window.print(); }, 400);
+
+}
+
+document.getElementById("printGuestMapButton")
+  .addEventListener("click", printGuestMap);
 
 function exportGuestCsv() {
 
@@ -3601,7 +4837,7 @@ function layoutSlots(categories, occupiedRects, breakByCategory) {
 
     slots.push({
       x: snap(clamp(x, 0, CANVAS_WIDTH - TABLE_SIZE)),
-      y: snap(y)   // 排不下就往下長，畫布高度會自動加長，不再壓回最後一排
+      y: snap(clamp(y, 0, CANVAS_HEIGHT - TABLE_SIZE))   // 畫布固定大小：排不下的桌子會擠在最底下一排，請縮小桌子或手動調整
     });
 
   });
@@ -4669,5 +5905,7 @@ document.addEventListener("keydown", function(event) {
 /* =========================================
    開啟頁面時預設縮到 60%，一眼看到大部分場地
 ========================================= */
-currentZoom = 0.6;
-updateZoom();
+fitZoomToViewport();
+window.addEventListener("resize", function() {
+  if (currentZoom <= 1) fitZoomToViewport();
+});

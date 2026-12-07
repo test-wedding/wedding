@@ -23,24 +23,23 @@
 
   <section id="seatingApp">
 
+    <!-- 頂部列：品牌 ｜ 三步驟 ｜ 統計 ｜ 帳號 -->
     <header class="seating-header">
-      <div>
+
+      <div class="brand">
         <p>WEDDING MANAGEMENT</p>
         <h1>婚宴座位安排</h1>
-        <span>SEATING PLANNER</span>
       </div>
 
-      <div class="header-actions">
-        <a href="admin.html">返回管理後台</a>
-        <button id="logoutButton" type="button">登出</button>
-      </div>
-    </header>
+      <nav class="step-tabs" id="stepTabs" aria-label="工作步驟">
+        <button type="button" class="step-tab is-active" data-step="1"><b>1</b>排場地</button>
+        <button type="button" class="step-tab" data-step="2"><b>2</b>排人</button>
+        <button type="button" class="step-tab" data-step="3"><b>3</b>輸出</button>
+      </nav>
 
-    <main class="seating-main">
-
-      <section class="seating-summary">
+      <section class="seating-summary" aria-label="統計">
         <div>
-          <span>賓客總人數</span>
+          <span>賓客</span>
           <strong id="totalGuests">0</strong>
         </div>
         <div>
@@ -48,17 +47,27 @@
           <strong id="assignedGuests">0</strong>
         </div>
         <div>
-          <span>尚未分桌</span>
+          <span>未分桌</span>
           <strong id="unassignedGuests">0</strong>
         </div>
         <div>
-          <span>桌次總數</span>
+          <span>桌數</span>
           <strong id="totalTables">0</strong>
         </div>
       </section>
 
+      <div class="header-actions">
+        <a href="admin.html">返回管理後台</a>
+        <button id="logoutButton" type="button">登出</button>
+      </div>
+
+    </header>
+
+    <main class="seating-main">
+
       <section class="seating-workspace">
 
+        <!-- 左：賓客清單 -->
         <aside class="guest-panel">
 
           <div class="panel-heading">
@@ -93,21 +102,13 @@
 
         </aside>
 
+        <!-- 中：工具列 + 場地畫布 -->
         <section class="floor-panel">
-
-          <div class="panel-heading">
-            <div>
-              <p>FLOOR PLAN</p>
-              <h2>婚宴場地配置</h2>
-            </div>
-          </div>
-
-          <div id="guideBar" class="guide-bar"></div>
 
           <div class="floor-actions">
 
-            <div class="action-group">
-              <span class="action-group-label">① 先排場地（加桌 → 舞台入口 → 拖曳微調）</span>
+            <div class="action-group" data-step="1">
+              <span class="action-group-label">排場地</span>
 
               <span class="add-table-group">
                 <input type="number" id="addTableCount" min="1" max="60" value="1"
@@ -115,34 +116,42 @@
                 <button id="addTableButton" type="button">＋ 新增圓桌</button>
               </span>
 
-              <button id="addStageButton" type="button">
-                ＋ 新增舞台
-              </button>
+              <button id="addStageButton" type="button">＋ 舞台</button>
+              <button id="addEntranceButton" type="button">＋ 入口</button>
+              <button id="addAisleButton" type="button">＋ 通道</button>
 
-              <button id="addEntranceButton" type="button">
-                ＋ 新增入口
-              </button>
-
-              <button id="addAisleButton" type="button">
-                ＋ 新增通道
+              <button id="normalizeTablesButton" type="button"
+                      title="一般桌統一成標準大小，主桌放大成大桌">
+                ▦ 統一桌子大小
               </button>
             </div>
 
-            <div class="action-group">
-              <span class="action-group-label">② 再依親友入座（選男方／女方 → 朋友・同事・長輩 → 指定第幾桌）</span>
+            <div class="action-group" data-step="2" hidden>
+              <span class="action-group-label">排人</span>
 
               <button id="seatWizardButton" type="button">
                 ② 依親友分桌
               </button>
 
+              <span class="action-group-note">選男方／女方 → 勾選賓客 → 朋友・同事・長輩 → 指定第幾桌；也可以直接把賓客拖到圓桌上</span>
             </div>
 
-            <div class="action-group">
-              <span class="action-group-label">③ 完成輸出</span>
+            <div class="action-group" data-step="3" hidden>
+              <span class="action-group-label">輸出</span>
 
               <button id="printButton" type="button">
-                🖨 列印／PDF
+                🖨 列印／PDF（內部版）
               </button>
+
+              <button id="printGuestDisplayButton" type="button">
+                📄 賓客名單（展示版）
+              </button>
+
+              <span class="print-options">
+                <button id="printGuestMapButton" type="button">
+                  🗺 賓客地圖（大字）
+                </button>
+              </span>
 
               <button id="exportCsvButton" type="button">
                 ⬇ 匯出名單
@@ -151,8 +160,11 @@
 
           </div>
 
-          
-<div class="floor-toolbar">
+          <div id="guideBar" class="guide-bar"></div>
+
+          <div class="floor-sticky">
+
+          <div class="floor-toolbar">
 
   <span class="toolbar-left">
     <button id="undoButton" type="button" class="undo-inline" disabled>
@@ -163,47 +175,56 @@
       刪除選取物件
     </button>
 
-    拖曳可調整位置
+    <button id="checkPanelButton" type="button">
+      ✓ 檢查
+    </button>
+
+    <span class="toolbar-hint">拖曳移動・Ctrl＋滾輪縮放畫布・空白鍵拖曳平移</span>
   </span>
 
   <div class="zoom-controls">
 
     <span id="saveStatus" class="save-status">✓ 已自動儲存</span>
 
-    <button id="zoomOut" type="button">－</button>
+    <button id="zoomOut" type="button" title="縮小">－</button>
+    <input type="range" id="zoomSlider" min="25" max="300" step="5" value="100"
+           aria-label="畫布縮放">
+    <button id="zoomIn" type="button" title="放大">＋</button>
     <span id="zoomLevel">100%</span>
-    <button id="zoomIn" type="button">＋</button>
-    <button id="zoomFit" type="button">符合畫面</button>
+    <button id="zoomReset" type="button" title="回到 100%">100%</button>
+    <button id="zoomFit" type="button">符合寬度</button>
 
   </div>
 
 </div>
 
+          <div class="inspector-bar">
+            <p id="inspectorEmpty" class="side-empty">點選圓桌、舞台、入口或通道，在這裡精準調整位置。</p>
+            <div class="inspector" id="inspector" hidden>
 
-          
-          <div class="aisle-controls" id="aisleControls" hidden>
+      <strong id="inspectorTitle" class="inspector-title">—</strong>
 
-  <label for="aisleLength">
-    通道長度
-  </label>
+      <label>X <input type="number" id="inspX" step="10" min="0"></label>
+      <label>Y <input type="number" id="inspY" step="10" min="0"></label>
+      <label><span id="inspWText">寬</span> <input type="number" id="inspW" step="10" min="1"></label>
+      <label id="inspHLabel">高 <input type="number" id="inspH" step="10" min="1"></label>
 
-  <input
-    type="range"
-    id="aisleLength"
-    min="120"
-    max="600"
-    step="10"
-    value="260"
-  >
+      <label id="inspTypeLabel" hidden>桌型
+        <select id="inspType">
+          <option value="120">標準桌</option>
+          <option value="160">大桌（主桌）</option>
+        </select>
+      </label>
 
-  <span id="aisleLengthValue">260 px</span>
+      <button id="rotateItemButton" type="button">↻ 旋轉 90°</button>
+      <button id="resetSizeButton" type="button">重設大小</button>
 
-  <button id="rotateAisleButton" type="button" hidden>
-    ↻ 轉成直的
-  </button>
+      <span class="inspector-hint">單位 px・場地固定 900 × 1200（直式）</span>
 
-</div>
+    </div>
+          </div>
 
+          </div>
 
           <div id="floorViewport">
 
@@ -228,8 +249,28 @@
 
           <div id="rulesModal" class="table-detail" hidden></div>
 
-
         </section>
+
+        <!-- 右：屬性、檢查清單 -->
+        <aside class="side-panel" id="sidePanel" hidden>
+
+          <button id="sidePanelClose" type="button" class="side-close" aria-label="關閉">✕</button>
+
+          <section class="side-card">
+            <h3>輸出前檢查</h3>
+            <div id="issuePanel" class="issue-panel"></div>
+          </section>
+
+          <section class="side-card side-tips">
+            <h3>小提醒</h3>
+            <ul>
+              <li>桌子只有「標準桌」與「大桌」兩種，列印時會自動放大到整張 A4，不用擔心太小。</li>
+              <li>主桌（類別設為「主桌」）建議靠近舞台。</li>
+              <li>同行的人、要同桌的人盡量同一桌。</li>
+            </ul>
+          </section>
+
+        </aside>
 
       </section>
 

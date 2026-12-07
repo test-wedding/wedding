@@ -308,18 +308,32 @@ button {
 
 #floorViewport {
   width: 100%;
-  height: 650px;
+  height: clamp(480px, 75vh, 900px);
+  display: flex;
   overflow: auto;
   border: 1px solid #e9e1d7;
   border-radius: 8px;
-  background: #faf8f4;
+  background: #ece5da;
   overscroll-behavior: contain;
+}
+
+#floorViewport.is-pan-ready,
+#floorViewport.is-pan-ready * {
+  cursor: grab !important;
+}
+
+#floorViewport.is-panning,
+#floorViewport.is-panning * {
+  cursor: grabbing !important;
 }
 
 #floorCanvas {
   position: relative;
-  width: 1200px;
-  height: 900px;
+  flex: none;
+  margin: auto;
+  width: 900px;
+  height: 1200px;
+  box-shadow: 0 0 0 1px #d6cabb, 0 8px 28px rgba(90, 70, 50, 0.18);
   transform-origin: top left;
   background-color: #faf8f4;
   background-image: radial-gradient(#ded5ca 1px, transparent 1px);
@@ -1133,7 +1147,7 @@ button {
 
 @media print {
 
-  @page { size: A4 landscape; margin: 10mm; }
+  @page { size: A4 landscape; margin: 8mm; }
 
   body > *:not(#printArea) { display: none !important; }
 
@@ -1980,3 +1994,663 @@ button {
 
 .floor-toolbar .toolbar-left button:hover:not(:disabled) { background: #ebdfd3; }
 .floor-toolbar .toolbar-left button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+
+/* =========================================
+   場地編輯：數值面板、縮放控制點、縮放控制
+========================================= */
+
+.toolbar-hint {
+  color: #9b8d80;
+  font-size: 12px;
+}
+
+.zoom-controls input[type="range"] {
+  width: 110px;
+  accent-color: #9c826b;
+}
+
+.inspector {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #eee8df;
+  border-radius: 6px;
+  background: #faf8f4;
+  font-size: 13px;
+  color: #806952;
+}
+
+.inspector[hidden] {
+  display: none;
+}
+
+.inspector-title {
+  min-width: 72px;
+  font-family: "Noto Serif TC", serif;
+  font-weight: 600;
+}
+
+.inspector label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inspector label[hidden] {
+  display: none;
+}
+
+.inspector input[type="number"] {
+  width: 74px;
+  padding: 5px 6px;
+  border: 1px solid #e0d6c9;
+  border-radius: 5px;
+  background: #fff;
+  color: #5f4f40;
+  font-size: 13px;
+}
+
+.inspector button {
+  padding: 6px 12px;
+  border: 1px solid #e6ddd2;
+  border-radius: 5px;
+  background: #fff;
+  color: #806952;
+}
+
+.inspector button[hidden] {
+  display: none;
+}
+
+.inspector button:hover {
+  background: #f5eee8;
+}
+
+.inspector-hint {
+  margin-left: auto;
+  color: #a99b8d;
+  font-size: 12px;
+}
+
+/* 選取框與縮放控制點（大小固定，不會跟著畫布縮放變形） */
+#selectionOverlay {
+  --inv: 1;
+  position: absolute;
+  z-index: 40;
+  box-sizing: border-box;
+  border: calc(1.5px * var(--inv)) solid #4f86e8;
+  pointer-events: none;
+}
+
+#selectionOverlay[hidden] {
+  display: none;
+}
+
+#selectionOverlay[data-kind="table"] {
+  border-radius: 50%;
+}
+
+#selectionOverlay.is-invalid {
+  border-color: #e05252;
+}
+
+#selectionOverlay.is-invalid .sel-handle {
+  border-color: #e05252;
+}
+
+.sel-handle {
+  position: absolute;
+  box-sizing: border-box;
+  width: calc(10px * var(--inv));
+  height: calc(10px * var(--inv));
+  border: calc(1.5px * var(--inv)) solid #4f86e8;
+  border-radius: calc(2px * var(--inv));
+  background: #fff;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+@media (pointer: coarse) {
+  .sel-handle {
+    width: calc(16px * var(--inv));
+    height: calc(16px * var(--inv));
+  }
+}
+
+.sel-handle.h-nw { left: 0;    top: 0;    cursor: nwse-resize; }
+.sel-handle.h-n  { left: 50%;  top: 0;    cursor: ns-resize; }
+.sel-handle.h-ne { left: 100%; top: 0;    cursor: nesw-resize; }
+.sel-handle.h-e  { left: 100%; top: 50%;  cursor: ew-resize; }
+.sel-handle.h-se { left: 100%; top: 100%; cursor: nwse-resize; }
+.sel-handle.h-s  { left: 50%;  top: 100%; cursor: ns-resize; }
+.sel-handle.h-sw { left: 0;    top: 100%; cursor: nesw-resize; }
+.sel-handle.h-w  { left: 0;    top: 50%;  cursor: ew-resize; }
+
+/* 圓桌的控制點放在圓周的四個斜角上，縮放時永遠保持正圓 */
+#selectionOverlay[data-kind="table"] .h-nw { left: 14.64%; top: 14.64%; }
+#selectionOverlay[data-kind="table"] .h-ne { left: 85.36%; top: 14.64%; }
+#selectionOverlay[data-kind="table"] .h-se { left: 85.36%; top: 85.36%; }
+#selectionOverlay[data-kind="table"] .h-sw { left: 14.64%; top: 85.36%; }
+
+.sel-size {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 8px * var(--inv));
+  transform: translateX(-50%);
+  padding: calc(2px * var(--inv)) calc(7px * var(--inv));
+  border-radius: calc(4px * var(--inv));
+  background: #2f3b52;
+  color: #fff;
+  font-size: calc(11px * var(--inv));
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.aisle-item.selected {
+  outline: none;
+}
+
+/* 圓桌文字跟著桌子大小等比例縮放 */
+.round-table-content {
+  gap: calc(8px * var(--ts, 1));
+}
+
+.round-table-content strong {
+  font-size: max(11px, calc(17px * var(--ts, 1)));
+}
+
+.round-table-content span {
+  font-size: max(10px, calc(12px * var(--ts, 1)));
+}
+
+/* 舞台、入口、通道縮小時，文字不要超出物件 */
+.stage-item,
+.entrance-item,
+.aisle-item {
+  overflow: hidden;
+  text-align: center;
+  padding: 0 4px;
+  box-sizing: border-box;
+}
+
+
+/* 賓客地圖列印選項 */
+.print-options {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 13px;
+  color: #806952;
+}
+
+.print-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.print-options select,
+.print-options input[type="number"] {
+  padding: 5px 6px;
+  border: 1px solid #e0d6c9;
+  border-radius: 5px;
+  background: #fff;
+  color: #5f4f40;
+  font-size: 13px;
+}
+
+.print-options input[type="number"] {
+  width: 64px;
+}
+
+@media print {
+
+  /* 列印時舞台、入口、通道的文字不要被裁掉；賓客不需要看到衝突提醒 */
+  #printArea .stage-item,
+  #printArea .entrance-item,
+  #printArea .aisle-item {
+    overflow: visible;
+    white-space: nowrap;
+    padding: 0;
+  }
+
+  #printArea .conflict-badge {
+    display: none !important;
+  }
+
+  .guest-map-print h1 {
+    margin: 0 0 8px;
+    text-align: center;
+    line-height: 1.3;
+  }
+
+  /* 賓客名單（展示版）：只有桌號與姓名 */
+  .guest-display-print h1 {
+    margin: 0 0 12px;
+    text-align: center;
+  }
+
+  .guest-display-print .print-table-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+
+  .guest-display-print .print-table-card {
+    padding: 10px 14px;
+    font-size: 17px;
+  }
+
+  .guest-display-print .print-table-head {
+    margin-bottom: 6px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid #e6d9c8;
+    font-size: 21px;
+  }
+
+  .guest-display-print ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+}
+
+
+/* =========================================
+   專業後台版面（App Shell）
+   頂部：品牌｜步驟列｜統計｜帳號
+   主體：左 賓客清單 ｜中 工具列＋畫布（佔滿剩餘高度）｜右 屬性與檢查
+========================================= */
+
+.seating-header {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 20px;
+}
+
+.seating-header .brand p { margin: 0 0 2px; font-size: 10px; }
+.seating-header .brand h1 { font-size: 20px; line-height: 1.2; }
+
+/* 步驟列：分段按鈕 */
+.step-tabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: #f1ebe3;
+}
+
+.step-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 18px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #8a7a68;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.step-tab b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #d9cdbd;
+  color: #fff;
+  font-size: 12px;
+}
+
+.step-tab:hover:not(.is-active) { color: #6d5a47; }
+
+.step-tab.is-active {
+  background: #9c826b;
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(111, 90, 69, 0.3);
+}
+
+.step-tab.is-active b { background: #fff; color: #9c826b; }
+
+/* 統計：頂部小膠囊 */
+.seating-summary {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 0 auto;
+}
+
+.seating-summary > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 12px;
+  border: none;
+  border-radius: 999px;
+  background: #f6efe6;
+}
+
+.seating-summary span { display: inline; font-size: 12px; }
+.seating-summary strong { display: inline; margin: 0; font-size: 16px; }
+
+.header-actions a,
+.header-actions button { padding: 7px 12px; }
+
+/* 右側欄 */
+.side-panel {
+  min-width: 0;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #eee8df;
+  border-radius: 10px;
+}
+
+.side-card {
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #f0e9df;
+}
+
+.side-card:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+
+.side-card h3 {
+  margin: 0 0 8px;
+  color: #806952;
+  font-family: "Noto Serif TC", serif;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.side-empty { margin: 0; color: #a99b8d; font-size: 13px; line-height: 1.6; }
+.side-empty[hidden] { display: none; }
+
+.side-panel .inspector {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+.side-panel .inspector label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.side-panel .inspector label[hidden] { display: none; }
+
+.side-panel .inspector input[type="number"],
+.side-panel .inspector select {
+  width: 120px;
+  padding: 5px 8px;
+  border: 1px solid #e0d6c9;
+  border-radius: 5px;
+  background: #fff;
+  color: #5f4f40;
+  font-size: 13px;
+}
+
+.side-panel .inspector-hint { margin: 2px 0 0; }
+
+.issue-panel ul { margin: 0; padding-left: 18px; color: #a05555; font-size: 13px; line-height: 1.6; }
+.issue-panel li { margin-bottom: 4px; }
+.issue-ok { margin: 0; color: #5f8a63; font-size: 13px; }
+
+.side-tips ul { margin: 0; padding-left: 18px; color: #8a7a68; font-size: 12px; line-height: 1.7; }
+
+/* 工具列：一排，只顯示目前步驟 */
+.action-group[hidden] { display: none; }
+
+.floor-actions {
+  display: block;
+  flex: none;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid #eee8df;
+  border-radius: 8px;
+  background: #faf8f4;
+}
+
+.floor-actions .action-group {
+  align-items: center;
+  align-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+.floor-actions .action-group button { min-height: 32px; padding: 5px 12px; }
+
+.action-group-label {
+  width: auto;
+  margin: 0 6px 0 0;
+  color: #806952;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.action-group-note { color: #a99b8d; font-size: 12px; }
+
+.guide-bar {
+  flex: none;
+  margin-bottom: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.guide-step { width: 20px; height: 20px; font-size: 12px; }
+
+/* 桌面：整頁固定在視窗內，畫布吃掉剩餘高度 */
+@media (min-width: 1100px) {
+
+  html, body { height: 100%; }
+  body { overflow: hidden; }
+
+  #seatingApp[hidden] { display: none; }
+
+  #seatingApp {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  .seating-header { flex: none; }
+
+  .seating-main {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    max-width: none;
+    padding: 12px 16px;
+  }
+
+  .seating-workspace {
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: 280px minmax(0, 1fr) 280px;
+    gap: 12px;
+  }
+
+  .guest-panel,
+  .side-panel {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .guest-panel { padding: 16px; }
+
+  .floor-panel {
+    min-height: 0;
+    padding: 12px 14px;
+    overflow: hidden;
+  }
+
+  #floorViewport {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+
+}
+
+/* 小螢幕：直式排列，整頁可捲動 */
+@media (max-width: 1099px) {
+
+  .seating-header { flex-wrap: wrap; }
+  .seating-summary { margin-left: 0; }
+  .seating-workspace { grid-template-columns: minmax(0, 1fr); }
+  #floorViewport { height: 70vh; }
+
+}
+
+
+/* 右側面板：選取物件或按「檢查／屬性」才出現，浮在畫布右上角，不壓縮畫布 */
+.side-panel[hidden] { display: none; }
+
+.side-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 50%;
+  background: #f1ebe3;
+  color: #806952;
+  font-size: 12px;
+}
+
+.side-close:hover { background: #e6dccf; }
+
+@media (min-width: 1100px) {
+
+  .seating-workspace { grid-template-columns: 280px minmax(0, 1fr); }
+
+  .side-panel {
+    position: fixed;
+    top: 84px;
+    right: 28px;
+    z-index: 60;
+    width: 270px;
+    max-height: calc(100vh - 112px);
+    overflow-y: auto;
+    box-shadow: 0 8px 28px rgba(80, 60, 40, 0.18);
+  }
+
+}
+
+@media (max-width: 1099px) {
+  .side-panel { position: relative; margin-top: 12px; }
+}
+
+
+/* =========================================
+   直式畫布：整頁往下捲動（網頁有滾輪沒關係），桌子才夠大好拖曳
+========================================= */
+
+#floorViewport {
+  flex: none;
+  height: auto;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.floor-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 6px 0;
+  background: #fff;
+}
+
+@media (min-width: 1100px) {
+
+  html, body { height: auto; }
+  body { overflow: auto; }
+
+  #seatingApp { display: block; height: auto; min-height: 100vh; }
+
+  .seating-main { display: block; padding: 12px 16px; }
+
+  .seating-workspace { align-items: start; }
+
+  /* 賓客清單跟著畫面走，往下捲動時也能把賓客拖到桌上 */
+  .guest-panel {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+  }
+
+  .floor-panel { overflow: visible; }
+
+}
+
+
+/* 屬性列：固定在畫布上方一條細列，不會跳出來、不佔畫布空間 */
+.floor-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: #fff;
+}
+
+.floor-sticky .floor-toolbar { position: static; padding: 6px 0 4px; }
+
+.inspector-bar {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  margin-bottom: 6px;
+  padding: 4px 10px;
+  border: 1px solid #eee8df;
+  border-radius: 8px;
+  background: #faf8f4;
+}
+
+.inspector-bar .side-empty { font-size: 12px; }
+
+.inspector-bar .inspector {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 13px;
+}
+
+.inspector-bar .inspector label {
+  display: inline-flex;
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.inspector-bar .inspector input[type="number"],
+.inspector-bar .inspector select {
+  width: 84px;
+  padding: 4px 6px;
+}
+
+.inspector-bar .inspector select { width: 110px; }
+
+.inspector-bar .inspector-hint { margin: 0 0 0 auto; }
+
+.inspector-bar .inspector label[hidden],
+.inspector-bar .inspector button[hidden] { display: none; }

@@ -6,7 +6,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-  <title>婚宴座位查詢</title>
+  <title>賓客地圖｜婚宴座位資訊</title>
 
   <link rel="stylesheet" href="seat-lookup.css">
 </head>
@@ -17,9 +17,9 @@
 
     <!-- 頁面標題 -->
     <header class="lookup-header">
-      <p class="eyebrow">WEDDING SEAT LOOKUP</p>
-      <h1>婚宴座位查詢</h1>
-      <p>輸入您的姓名，查詢同行親友與座位資訊</p>
+      <p class="eyebrow">WEDDING GUEST MAP</p>
+      <h1>賓客地圖</h1>
+      <p>輸入您回覆出席時填寫的姓名，查看本人與同行親友的座位</p>
     </header>
 
 
@@ -40,7 +40,7 @@
   >
 
   <button type="button" id="lookupButton">
-    查詢座位
+    查詢我的座位
   </button>
 </div>
 
@@ -55,7 +55,7 @@
       <div class="result-heading">
         <div>
           <p class="eyebrow">YOUR GROUP</p>
-          <h2>同行親友座位</h2>
+          <h2>您與同行親友</h2>
         </div>
       </div>
 
@@ -66,7 +66,7 @@
       <div class="map-heading">
         <div>
           <p class="eyebrow">VENUE MAP</p>
-          <h2>婚宴場地圖</h2>
+          <h2>婚宴座位地圖</h2>
         </div>
 
         <button type="button" id="focusMyTableButton">
@@ -75,9 +75,15 @@
       </div>
 
       <p class="map-description">
-        已為您標示同行親友的桌位，您可以縮放或移動地圖。
+        酒紅色標示您的桌位，金色標示同行親友的桌位。可放大地圖查看場地細節。
       </p>
 
+
+      <div class="map-legend" aria-label="地圖標示說明">
+        <span><i class="legend-dot legend-self"></i>您的桌位</span>
+        <span><i class="legend-dot legend-group"></i>同行親友</span>
+        <span><i class="legend-dot legend-other"></i>其他桌位</span>
+      </div>
 
       <!-- 地圖縮放控制 -->
       <div class="map-controls">

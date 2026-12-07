@@ -488,9 +488,159 @@
 
           </div>
 
+      </section>
+
+
+        <!-- =========================================
+             08. 婚禮相簿管理
+        ========================================= -->
+
+        <section id="albumManagement" class="album-section">
+
+          <div class="section-heading">
+            <div>
+              <p>WEDDING ALBUM</p>
+              <h2>婚禮相簿</h2>
+            </div>
+          </div>
+
+        
+<details class="album-settings-collapse">
+  <summary class="album-settings-summary">
+    <div>
+      <h3>賓客照片上傳設定</h3>
+      <p>管理上傳連結與 QR Code</p>
+    </div>
+    <span class="album-settings-arrow">⌄</span>
+  </summary>
+
+  <div class="album-settings-content">
+
+    <p>
+      產生這場婚禮專屬的上傳識別碼，讓賓客可以透過相簿上傳照片。
+    </p>
+
+    <button
+      type="button"
+      id="generateAlbumTokenButton"
+    >
+      產生上傳識別碼
+    </button>
+
+    <div id="albumTokenResult" hidden>
+
+      <label for="albumUploadToken">
+        專屬上傳識別碼
+      </label>
+
+      <input
+        type="text"
+        id="albumUploadToken"
+        readonly
+      >
+
+      <button
+        type="button"
+        id="copyAlbumTokenButton"
+      >
+        複製識別碼
+      </button>
+
+      <div class="album-share-link">
+        <label for="albumUploadLink">
+          賓客專屬上傳連結
+        </label>
+
+        <input
+          type="text"
+          id="albumUploadLink"
+          readonly
+          placeholder="產生識別碼後自動建立"
+        >
+
+        <button
+          type="button"
+          id="copyAlbumLinkButton"
+        >
+          複製上傳連結
+        </button>
+      </div>
+
+      <div class="album-qr-section">
+        <h4>賓客掃描 QR Code</h4>
+        <div id="albumQRCode"></div>
+        <p>賓客掃描後即可進入照片上傳頁面。</p>
+      </div>
+
+    </div>
+
+    <p
+      id="albumSettingsMessage"
+      aria-live="polite"
+    ></p>
+
+  </div>
+</details>
+
+
+<!-- =========================================
+     婚禮相簿照片審核
+========================================= -->
+<div class="album-review-section">
+
+  <div class="album-review-heading">
+    <h3>賓客照片審核</h3>
+    <p>管理賓客分享的婚禮照片</p>
+  </div>
+
+  <!-- 照片分類 -->
+  <div class="album-review-tabs">
+    <button type="button" class="album-tab active" data-status="pending">
+      待審核 <span id="pendingPhotoCount">0</span>
+    </button>
+
+    <button type="button" class="album-tab" data-status="approved">
+      已通過 <span id="approvedPhotoCount">0</span>
+    </button>
+
+    <button type="button" class="album-tab" data-status="rejected">
+      已拒絕 <span id="rejectedPhotoCount">0</span>
+    </button>
+  </div>
+
+  <!-- 批次操作 -->
+  <div class="album-bulk-toolbar">
+
+    <label>
+      <input type="checkbox" id="selectAllAlbumPhotos">
+      全選本頁
+    </label>
+
+    <span id="selectedAlbumPhotoCount">已選取 0 張</span>
+
+    <div class="album-bulk-actions">
+      <button type="button" id="bulkApprovePhotos">
+        批次通過
+      </button>
+
+      <button type="button" id="bulkRejectPhotos">
+        批次拒絕
+      </button>
+    </div>
+
+  </div>
+
+  <!-- 照片列表 -->
+  <div id="albumReviewGrid" class="album-review-grid">
+    <p>正在載入照片...</p>
+  </div>
+
+  <p id="albumReviewMessage" aria-live="polite"></p>
+
+</div>
+
         </section>
 
-      </section>
       <!-- weddingWorkspace 結束 -->
 
 
@@ -683,8 +833,8 @@
   <!-- Supabase JavaScript -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
-  <!-- 後台 JS -->
-  <script src="admin.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="admin.js"></script>
 
 </body>
 
