@@ -201,3 +201,15 @@ body {
     gap: 6px;
   }
 }
+@media (max-width: 600px) {
+  .album-photo-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    width: 100%;
+  }
+
+  .album-photo-card {
+    min-width: 0;
+  }
+}
