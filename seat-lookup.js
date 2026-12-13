@@ -126,7 +126,7 @@ async function lookupSeats() {
   try {
 
     const response = await fetch(
-      `${SUPABASE_URL}/functions/v1/seat-lookup`,
+      `${SUPABASE_URL.replace(/\/+$/, "")}/functions/v1/seat-lookup`,
       {
         method: "POST",
 
@@ -277,6 +277,23 @@ function renderGroupGuests(guests, tables) {
 function renderFloorMap(tables, floorItems) {
 
   floorCanvas.innerHTML = "";
+  if (lookupData && lookupData.floor_bg && lookupData.floor_bg.url) {
+    const bg = document.createElement("img");
+    bg.src = lookupData.floor_bg.url;
+    bg.alt = "婚宴場地底圖";
+    bg.style.position = "absolute";
+    bg.style.top = "0";
+    bg.style.left = "0";
+    bg.style.transformOrigin = "top left";
+    bg.style.pointerEvents = "none";
+    bg.style.zIndex = "0";
+    bg.style.opacity = String((Number(lookupData.floor_bg.opacity) || 45) / 100);
+    const s = (Number(lookupData.floor_bg.scale) || 100) / 100;
+    const x = Number(lookupData.floor_bg.x) || 0;
+    const y = Number(lookupData.floor_bg.y) || 0;
+    bg.style.transform = `translate(${x}px, ${y}px) scale(${s})`;
+    floorCanvas.appendChild(bg);
+  }
 
   // 重設畫布高度，避免沿用上次查詢的高度
   floorCanvas.style.height = "900px";

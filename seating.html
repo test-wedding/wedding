@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="seating.css">
+  <link rel="stylesheet" href="seating.css?v=3">
 </head>
 
 <body>
@@ -116,13 +116,16 @@
                 <button id="addTableButton" type="button">＋ 新增圓桌</button>
               </span>
 
+              <button id="placeTableModeButton" type="button"
+                      title="開啟後，在場地上點一下就會在那個位置放一張桌子（大小沿用目前選取的桌子）">
+                📍 點場地放桌
+              </button>
+
               <button id="addStageButton" type="button">＋ 舞台</button>
               <button id="addEntranceButton" type="button">＋ 入口</button>
               <button id="addAisleButton" type="button">＋ 通道</button>
-
-              <button id="normalizeTablesButton" type="button"
-                      title="一般桌統一成標準大小，主桌放大成大桌">
-                ▦ 統一桌子大小
+              <button id="bgMapToggleButton" type="button" title="上傳或調整飯店場地圖底圖">
+                🗺 場地圖底圖
               </button>
             </div>
 
@@ -132,7 +135,9 @@
               <button id="seatWizardButton" type="button">
                 ② 依親友分桌
               </button>
-
+              <button id="autoSeatAllButton" type="button">
+                ⚡ 一鍵智慧排桌（預覽草稿）
+              </button>
               <span class="action-group-note">選男方／女方 → 勾選賓客 → 朋友・同事・長輩 → 指定第幾桌；也可以直接把賓客拖到圓桌上</span>
             </div>
 
@@ -179,7 +184,7 @@
       ✓ 檢查
     </button>
 
-    <span class="toolbar-hint">拖曳移動・Ctrl＋滾輪縮放畫布・空白鍵拖曳平移</span>
+    <span class="toolbar-hint">拖曳移動・雙擊桌子看名單・Ctrl＋滾輪縮放畫布・空白鍵拖曳平移</span>
   </span>
 
   <div class="zoom-controls">
@@ -199,6 +204,20 @@
 </div>
 
           <div class="inspector-bar">
+            <div id="bgMapBar" class="inspector-bar" hidden>
+            <div class="inspector" style="flex-wrap: wrap; gap: 10px;">
+              <strong class="inspector-title">場地圖底圖</strong>
+              <input type="file" id="bgMapFileInput" accept="image/*" hidden>
+              <button type="button" id="bgMapUploadBtn">上傳圖片</button>
+              <label>圖片網址 <input type="url" id="bgMapUrlInput" placeholder="https://..." style="width: 180px;"></label>
+              <label>透明度 <input type="range" id="bgMapOpacity" min="10" max="100" value="45"></label>
+              <label>縮放 <input type="range" id="bgMapScale" min="30" max="250" value="100"></label>
+              <label>X <input type="number" id="bgMapX" step="10" value="0" style="width: 68px;"></label>
+              <label>Y <input type="number" id="bgMapY" step="10" value="0" style="width: 68px;"></label>
+              <button type="button" id="bgMapSaveBtn">儲存底圖設定</button>
+              <button type="button" id="bgMapClearBtn">移除底圖</button>
+            </div>
+          </div>
             <p id="inspectorEmpty" class="side-empty">點選圓桌、舞台、入口或通道，在這裡精準調整位置。</p>
             <div class="inspector" id="inspector" hidden>
 
@@ -209,15 +228,12 @@
       <label><span id="inspWText">寬</span> <input type="number" id="inspW" step="10" min="1"></label>
       <label id="inspHLabel">高 <input type="number" id="inspH" step="10" min="1"></label>
 
-      <label id="inspTypeLabel" hidden>桌型
-        <select id="inspType">
-          <option value="120">標準桌</option>
-          <option value="160">大桌（主桌）</option>
-        </select>
-      </label>
-
       <button id="rotateItemButton" type="button">↻ 旋轉 90°</button>
       <button id="resetSizeButton" type="button">重設大小</button>
+      <button id="applySizeAllButton" type="button" hidden
+              title="把這張桌子的直徑，套用到其他同類的桌子（一般桌↔一般桌、主桌↔主桌）">
+        ⇔ 套用此大小到同類桌
+      </button>
 
       <span class="inspector-hint">單位 px・場地固定 900 × 1200（直式）</span>
 
@@ -229,7 +245,7 @@
           <div id="floorViewport">
 
             <div id="floorCanvas">
-
+              <img id="floorBgImage" alt="婚宴場地底圖" hidden>
               <div class="floor-empty">
                 <p>婚宴場地</p>
                 <span>先新增圓桌、舞台與入口，排好場地後再安排賓客</span>
@@ -279,7 +295,7 @@
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="seating.js"></script>
+  <script src="seating.js?v=6"></script>
 
 </body>
 </html>

@@ -135,7 +135,7 @@ let selectedElement = null;   // 目前選取的場地物件（DOM）
 /* ---------- 場地物件尺寸共用工具 ---------- */
 
 const DEFAULT_TABLE_SIZE = 120;
-const MIN_TABLE_SIZE = 60;
+const MIN_TABLE_SIZE = 30;   // 飯店場地圖的桌子有時很小，所以允許縮到 30
 const MAX_TABLE_SIZE = 300;
 const MAIN_TABLE_SIZE = 160;   // 大桌（主桌）：只有標準桌／大桌兩種尺寸
 const MIN_ITEM_SIZE = 30;
@@ -225,7 +225,14 @@ function applyItemGeometry(element, item) {
 }
 
 // 這個位置／大小會不會壓到其他物件（gap 為允許的最小間距）
-function overlapsOthers(element, g, gap) {
+// 圓桌用「圓形」判斷，不是用外框方塊：兩張桌子的方框角落重疊、但圓其實沒碰到時，可以靠得很近。
+// 舞台、入口、通道仍用方形判斷。isCircle 只在沒有 element（尚未建立的新桌）時使用。
+function overlapsOthers(element, g, gap, isCircle) {
+
+  const meCircle = element ? !!element.dataset.tableId : !!isCircle;
+  const cx = g.x + g.w / 2;
+  const cy = g.y + g.h / 2;
+  const r = g.w / 2;
 
   return Array.from(floorCanvas.querySelectorAll(FLOOR_SELECTOR)).some(function(other) {
 
@@ -233,12 +240,34 @@ function overlapsOthers(element, g, gap) {
 
     const l = other.offsetLeft;
     const t = other.offsetTop;
-    const r = l + other.offsetWidth;
-    const b = t + other.offsetHeight;
+    const w = other.offsetWidth;
+    const h = other.offsetHeight;
+    const otherCircle = !!other.dataset.tableId;
+
+    if (meCircle && otherCircle) {
+      const dx = cx - (l + w / 2);
+      const dy = cy - (t + h / 2);
+      return Math.sqrt(dx * dx + dy * dy) < r + w / 2 + gap;
+    }
+
+    if (meCircle || otherCircle) {
+      // 圓 vs 方：看圓心到方框最近點的距離
+      const circle = meCircle
+        ? { x: cx, y: cy, r: r }
+        : { x: l + w / 2, y: t + h / 2, r: w / 2 };
+      const rect = meCircle
+        ? { l: l, t: t, r: l + w, b: t + h }
+        : { l: g.x, t: g.y, r: g.x + g.w, b: g.y + g.h };
+      const nx = clamp(circle.x, rect.l, rect.r);
+      const ny = clamp(circle.y, rect.t, rect.b);
+      const dx = circle.x - nx;
+      const dy = circle.y - ny;
+      return Math.sqrt(dx * dx + dy * dy) < circle.r + gap;
+    }
 
     return !(
-      g.x + g.w + gap <= l || g.x >= r + gap ||
-      g.y + g.h + gap <= t || g.y >= b + gap
+      g.x + g.w + gap <= l || g.x >= l + w + gap ||
+      g.y + g.h + gap <= t || g.y >= t + h + gap
     );
 
   });
@@ -923,18 +952,11 @@ function updateInspector() {
   });
 
   inspWText.textContent = isTable ? "直徑" : "寬";
-  inspW.parentElement.hidden = isTable;
+  inspW.parentElement.hidden = false;   // 圓桌也要能輸入直徑，才能對齊飯店場地圖
   inspHLabel.hidden = isTable;
   rotateItemButton.hidden = isTable;
 
-  // 圓桌改用「桌型」選單（標準桌／大桌）
-  inspTypeLabel.hidden = !isTable;
-
-  if (isTable) {
-    inspType.value = element.offsetWidth >= (DEFAULT_TABLE_SIZE + MAIN_TABLE_SIZE) / 2
-      ? String(MAIN_TABLE_SIZE)
-      : String(DEFAULT_TABLE_SIZE);
-  }
+  document.getElementById("applySizeAllButton").hidden = !isTable;
 
   const emptyHint = document.getElementById("inspectorEmpty");
   if (emptyHint) emptyHint.hidden = true;
@@ -1131,12 +1153,9 @@ selectionOverlay.addEventListener("pointerdown", function(event) {
 
 });
 
-/* ---------- 桌型（標準桌／大桌）與統一桌子大小 ---------- */
+/* ---------- 圓桌改大小（圓心不動） ---------- */
 
-const inspTypeLabel = document.getElementById("inspTypeLabel");
-const inspType = document.getElementById("inspType");
-
-// 以圓心不動的方式換桌型；壓到其他物件就拒絕
+// 以圓心不動的方式換直徑
 function centeredSize(element, d) {
 
   const g = elGeom(element);
@@ -1152,46 +1171,198 @@ function centeredSize(element, d) {
 
 }
 
-inspType.addEventListener("change", async function() {
 
-  const element = selectedElement;
-  if (!element || !element.dataset.tableId) return;
+/* ---------- 套用此大小到同類桌 ＋ 點場地放桌 ---------- */
 
-  await tryApplyGeometry(element, centeredSize(element, Number(inspType.value)));
+// 記住最近一次用的桌子直徑，點場地放桌時沿用
+let lastPlaceSize = DEFAULT_TABLE_SIZE;
 
-});
+function currentPlaceSize() {
+  if (selectedElement && selectedElement.dataset.tableId) {
+    lastPlaceSize = clamp(selectedElement.offsetWidth, MIN_TABLE_SIZE, MAX_TABLE_SIZE);
+  }
+  return lastPlaceSize;
+}
 
-// 一般桌 → 標準桌，類別含「主桌」→ 大桌。先縮小再放大，放大時壓到別人就略過
-async function normalizeTableSizes() {
+// 把選取桌子的直徑套到其他「同類」桌子（主桌對主桌、一般桌對一般桌），圓心不動。
+// 先縮小再放大；放大會壓到別桌的就略過並提示，不會一桌一桌跳錯誤。
+document.getElementById("applySizeAllButton").addEventListener("click", async function() {
 
-  const jobs = Array.from(floorCanvas.querySelectorAll(".round-table")).map(function(el) {
-    const table = tableData.find(function(t) { return t.id === el.dataset.tableId; });
-    return { el: el, target: isMainTable(table) ? MAIN_TABLE_SIZE : DEFAULT_TABLE_SIZE };
-  }).filter(function(j) { return j.el.offsetWidth !== j.target; });
+  const source = selectedElement;
+  if (!source || !source.dataset.tableId) return;
+
+  const sourceTable = tableData.find(function(t) { return t.id === source.dataset.tableId; });
+  const sourceIsMain = isMainTable(sourceTable);
+  const size = source.offsetWidth;
+
+  const jobs = Array.from(floorCanvas.querySelectorAll(".round-table")).filter(function(el) {
+    if (el === source || el.offsetWidth === size) return false;
+    const t = tableData.find(function(x) { return x.id === el.dataset.tableId; });
+    return isMainTable(t) === sourceIsMain;
+  });
 
   if (jobs.length === 0) {
-    showToast("所有桌子都已經是標準尺寸");
+    showToast("沒有需要調整的" + (sourceIsMain ? "主桌" : "一般桌") + "，大小都已經一樣");
     return;
   }
 
-  jobs.sort(function(a, b) { return (a.target - a.el.offsetWidth) - (b.target - b.el.offsetWidth); });
+  jobs.sort(function(a, b) { return (size - a.offsetWidth) - (size - b.offsetWidth); });
 
   let done = 0;
   let skipped = 0;
+  this.disabled = true;
 
-  for (const job of jobs) {
-    const ok = await tryApplyGeometry(job.el, centeredSize(job.el, job.target));
-    if (ok) done++; else skipped++;
+  try {
+    for (const el of jobs) {
+      const from = elGeom(el);
+      const g = centeredSize(el, size);
+      if (overlapsOthers(el, g, 0)) { skipped++; continue; }
+      applyGeomToElement(el, g);
+      await commitGeometry(el, from, g);
+      done++;
+    }
+  } finally {
+    this.disabled = false;
   }
 
-  showToast("已統一 " + done + " 桌的大小" +
-    (skipped ? "；" + skipped + " 桌放大會壓到其他物件，請先把周圍的桌子挪開再按一次" : ""),
+  syncSelectionOverlay();
+  lastPlaceSize = size;
+
+  showToast("已把 " + size + " 的大小套用到 " + done + " 張" + (sourceIsMain ? "主桌" : "一般桌") +
+    (skipped ? "；另有 " + skipped + " 張放大後會壓到旁邊的桌子，請先挪開再按一次" : ""),
     skipped ? "error" : undefined);
+
+});
+
+// 點場地放桌：開啟後，在場地空白處點一下 = 在那裡放一張桌子（圓心對準滑鼠位置）
+const placeTableModeButton = document.getElementById("placeTableModeButton");
+let placeMode = false;
+let placeBusy = false;
+
+const placeGhost = document.createElement("div");
+placeGhost.id = "placeGhost";
+placeGhost.hidden = true;
+floorCanvas.appendChild(placeGhost);
+
+function setPlaceMode(on) {
+
+  placeMode = on;
+  placeGhost.hidden = true;
+  placeTableModeButton.classList.toggle("is-active", on);
+  placeTableModeButton.textContent = on ? "📍 放桌中…（點這裡或按 Esc 結束）" : "📍 點場地放桌";
+  floorViewport.classList.toggle("is-place-mode", on);
+
+  if (on) {
+    const size = currentPlaceSize();   // 先讀目前選取桌子的大小，再取消選取
+    selectElement(null);
+    showToast("在場地上點一下就放一張桌子，大小為 " + size + "。要換大小：先關閉、選一張桌子調好直徑再開");
+  }
 
 }
 
-document.getElementById("normalizeTablesButton")
-  .addEventListener("click", normalizeTableSizes);
+function canvasPointFromEvent(event) {
+  const cr = floorCanvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - cr.left) / currentZoom,
+    y: (event.clientY - cr.top) / currentZoom
+  };
+}
+
+function isEmptyCanvasTarget(event) {
+  return event.target === floorCanvas ||
+         event.target === placeGhost ||
+         (event.target.classList && event.target.classList.contains("floor-empty"));
+}
+
+placeTableModeButton.addEventListener("click", function() { setPlaceMode(!placeMode); });
+
+document.addEventListener("keydown", function(event) {
+  if (event.key === "Escape" && placeMode) setPlaceMode(false);
+});
+
+floorCanvas.addEventListener("pointermove", function(event) {
+
+  if (!placeMode || !isEmptyCanvasTarget(event)) {
+    placeGhost.hidden = true;
+    return;
+  }
+
+  const size = currentPlaceSize();
+  const p = canvasPointFromEvent(event);
+  const g = {
+    x: clamp(Math.round(p.x - size / 2), 0, CANVAS_WIDTH - size),
+    y: clamp(Math.round(p.y - size / 2), 0, CANVAS_HEIGHT - size),
+    w: size,
+    h: size
+  };
+
+  placeGhost.style.left = g.x + "px";
+  placeGhost.style.top = g.y + "px";
+  placeGhost.style.width = size + "px";
+  placeGhost.style.height = size + "px";
+  placeGhost.classList.toggle("is-blocked", overlapsOthers(null, g, 0, true));
+  placeGhost.hidden = false;
+
+});
+
+floorCanvas.addEventListener("pointerleave", function() { placeGhost.hidden = true; });
+
+floorCanvas.addEventListener("click", async function(event) {
+
+  if (!placeMode || placeBusy || !currentWeddingId || !isEmptyCanvasTarget(event)) return;
+
+  const size = currentPlaceSize();
+  const p = canvasPointFromEvent(event);
+  const g = {
+    x: clamp(Math.round(p.x - size / 2), 0, CANVAS_WIDTH - size),
+    y: clamp(Math.round(p.y - size / 2), 0, CANVAS_HEIGHT - size),
+    w: size,
+    h: size
+  };
+
+  if (overlapsOthers(null, g, 0, true)) {
+    showToast("這個位置會壓到其他物件", "error");
+    return;
+  }
+
+  placeBusy = true;
+  placeGhost.hidden = true;
+
+  try {
+
+    const nextNumber = tableData.length > 0
+      ? Math.max.apply(null, tableData.map(function(t) { return t.table_number; })) + 1
+      : 1;
+
+    const row = {
+      wedding_id: currentWeddingId,
+      table_number: nextNumber,
+      table_name: "第" + nextNumber + "桌",
+      category: null,
+      capacity: DEFAULT_TABLE_CAPACITY
+    };
+
+    if (canSaveTablePosition) { row.pos_x = g.x; row.pos_y = g.y; }
+    if (canSaveTablePosition && canSaveTableSize) row.size = g.w;
+
+    const { error } = await supabaseClient.from("wedding_tables").insert(row);
+    if (error) throw error;
+
+    await loadSeatingData();
+    showToast("已在這裡放了第 " + nextNumber + " 桌");
+
+  } catch (error) {
+
+    console.error(error);
+    showToast("放桌失敗：" + error.message, "error");
+
+  } finally {
+
+    placeBusy = false;
+
+  }
+
+});
 
 /* ---------- 數值面板 ---------- */
 
@@ -1641,18 +1812,34 @@ function renderFloor() {
 
     });
 
-    // 點選圓桌：有選取賓客就安排，沒有就只是選取桌子
+    // 點一下圓桌：有選取賓客就安排進去，沒有就只是選取桌子（方便調整大小、位置）
+    // 連點兩下：打開這一桌的賓客名單
+    let lastAssignAt = 0;
+
     element.addEventListener("click", async function() {
 
       if (element.dataset.dragMoved === "true") return;
 
       if (selectedGuestIds.size === 0) {
         selectElement(element);
-        showTableDetail(table.id);
         return;
       }
 
+      lastAssignAt = Date.now();
       await assignSelectedGuestsToTable(table.id);
+
+    });
+
+    element.addEventListener("dblclick", function(event) {
+
+      if (element.dataset.dragMoved === "true") return;
+
+      // 剛用連點安排完賓客入座時，不要順便跳出名單
+      if (Date.now() - lastAssignAt < 800) return;
+
+      event.preventDefault();
+      selectElement(element);
+      showTableDetail(table.id);
 
     });
 
@@ -3156,15 +3343,6 @@ function renderIssuePanel() {
     issues = checkSeatingIssues();
   } catch (error) {
     console.error(error);
-  }
-
-  // 桌子大小不一致（不是標準桌也不是大桌）
-  const oddSize = Array.from(floorCanvas.querySelectorAll(".round-table")).filter(function(el) {
-    return el.offsetWidth !== DEFAULT_TABLE_SIZE && el.offsetWidth !== MAIN_TABLE_SIZE;
-  }).length;
-
-  if (oddSize > 0) {
-    issues.push(oddSize + " 桌的大小不是標準桌／大桌，可按「統一桌子大小」");
   }
 
   box.innerHTML = issues.length === 0
@@ -5900,7 +6078,168 @@ document.addEventListener("keydown", function(event) {
   if (!seatWizardModal.hidden) closeSeatWizard();
   if (!addGuestModal.hidden) closeAddGuestModal();
 });
+/* =========================================
+   25. 場地圖底圖（上傳 / 網址 / 透明度與位置微調 / 同步資料庫）
+========================================= */
 
+const floorBgImage = document.getElementById("floorBgImage");
+const bgMapToggleButton = document.getElementById("bgMapToggleButton");
+const bgMapBar = document.getElementById("bgMapBar");
+const bgMapFileInput = document.getElementById("bgMapFileInput");
+const bgMapUploadBtn = document.getElementById("bgMapUploadBtn");
+const bgMapUrlInput = document.getElementById("bgMapUrlInput");
+const bgMapOpacity = document.getElementById("bgMapOpacity");
+const bgMapScale = document.getElementById("bgMapScale");
+const bgMapX = document.getElementById("bgMapX");
+const bgMapY = document.getElementById("bgMapY");
+const bgMapSaveBtn = document.getElementById("bgMapSaveBtn");
+const bgMapClearBtn = document.getElementById("bgMapClearBtn");
+
+let floorBgState = {
+  url: "",
+  opacity: 45,
+  scale: 100,
+  x: 0,
+  y: 0
+};
+
+function renderFloorBg() {
+  if (!floorBgImage) return;
+  if (!floorBgState.url) {
+    floorBgImage.hidden = true;
+    floorBgImage.removeAttribute("src");
+    return;
+  }
+  floorBgImage.hidden = false;
+  if (floorBgImage.src !== floorBgState.url) {
+    floorBgImage.src = floorBgState.url;
+  }
+  floorBgImage.style.opacity = String((Number(floorBgState.opacity) || 45) / 100);
+  const s = (Number(floorBgState.scale) || 100) / 100;
+  const x = Number(floorBgState.x) || 0;
+  const y = Number(floorBgState.y) || 0;
+  floorBgImage.style.transform = `translate(${x}px, ${y}px) scale(${s})`;
+}
+
+function syncBgInputsFromState() {
+  if (!bgMapUrlInput) return;
+  bgMapUrlInput.value = floorBgState.url || "";
+  bgMapOpacity.value = floorBgState.opacity ?? 45;
+  bgMapScale.value = floorBgState.scale ?? 100;
+  bgMapX.value = floorBgState.x ?? 0;
+  bgMapY.value = floorBgState.y ?? 0;
+}
+
+async function loadFloorBgFromWedding() {
+  if (!currentWeddingId) return;
+  const { data, error } = await supabaseClient
+    .from("weddings")
+    .select("floor_bg")
+    .eq("id", currentWeddingId)
+    .single();
+
+  if (error) {
+    console.warn("[底圖] 讀取 weddings.floor_bg 失敗（請先執行 add_floor_bg.sql）：", error.message);
+    return;
+  }
+
+  if (data && data.floor_bg) {
+    floorBgState = Object.assign({ url: "", opacity: 45, scale: 100, x: 0, y: 0 }, data.floor_bg);
+    syncBgInputsFromState();
+    renderFloorBg();
+  }
+}
+
+async function saveFloorBgToWedding() {
+  if (!currentWeddingId) return;
+  const { error } = await supabaseClient
+    .from("weddings")
+    .update({ floor_bg: floorBgState })
+    .eq("id", currentWeddingId);
+
+  if (error) {
+    showToast("底圖儲存失敗（請確認已執行 floor_bg SQL）：" + error.message, "error");
+    return;
+  }
+  showToast("✓ 場地圖底圖設定已儲存");
+}
+
+if (bgMapToggleButton && bgMapBar) {
+  bgMapToggleButton.addEventListener("click", () => {
+    bgMapBar.hidden = !bgMapBar.hidden;
+  });
+
+  bgMapUploadBtn.addEventListener("click", () => bgMapFileInput.click());
+
+  bgMapFileInput.addEventListener("change", async (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file || !currentWeddingId) return;
+
+    const ext = (file.name.split(".").pop() || "png").toLowerCase();
+    const path = `${currentWeddingId}/floor-map-${Date.now()}.${ext}`;
+
+    showToast("正在上傳場地圖...");
+    const { error: uploadError } = await supabaseClient.storage
+      .from("floor-maps")
+      .upload(path, file, { upsert: true });
+
+    if (uploadError) {
+      // 若尚未建 Storage Bucket，退回本地 DataURL 預覽
+      const reader = new FileReader();
+      reader.onload = () => {
+        floorBgState.url = reader.result;
+        syncBgInputsFromState();
+        renderFloorBg();
+        console.warn("[底圖] 上傳 floor-maps 失敗：", uploadError.message);
+        showToast("上傳失敗（" + uploadError.message + "），目前只是本機預覽；請先執行 add_floor_bg.sql 建立 floor-maps bucket", "error");
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    const { data: pub } = supabaseClient.storage.from("floor-maps").getPublicUrl(path);
+    floorBgState.url = pub.publicUrl;
+    syncBgInputsFromState();
+    renderFloorBg();
+    await saveFloorBgToWedding();
+  });
+
+  [bgMapUrlInput, bgMapOpacity, bgMapScale, bgMapX, bgMapY].forEach((el) => {
+    el.addEventListener("input", () => {
+      floorBgState.url = bgMapUrlInput.value.trim();
+      floorBgState.opacity = Number(bgMapOpacity.value) || 45;
+      floorBgState.scale = Number(bgMapScale.value) || 100;
+      floorBgState.x = Number(bgMapX.value) || 0;
+      floorBgState.y = Number(bgMapY.value) || 0;
+      renderFloorBg();
+    });
+  });
+
+  bgMapSaveBtn.addEventListener("click", saveFloorBgToWedding);
+
+  bgMapClearBtn.addEventListener("click", async () => {
+    floorBgState = { url: "", opacity: 45, scale: 100, x: 0, y: 0 };
+    syncBgInputsFromState();
+    renderFloorBg();
+    await saveFloorBgToWedding();
+  });
+}
+
+// 掛載在原本載入流程後讀取底圖
+const _origLoadSeatingData = loadSeatingData;
+loadSeatingData = async function () {
+  await _origLoadSeatingData();
+  await loadFloorBgFromWedding();
+};
+
+// 綁定「一鍵智慧排桌（預覽草稿）」按鈕
+const autoSeatAllButton = document.getElementById("autoSeatAllButton");
+if (autoSeatAllButton) {
+  autoSeatAllButton.addEventListener("click", () => {
+    autoSeatScope = null; // 排全部未分桌賓客
+    openAutoSeatPreview(false);
+  });
+}
 
 /* =========================================
    開啟頁面時預設縮到 60%，一眼看到大部分場地

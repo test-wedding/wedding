@@ -74,7 +74,7 @@ document.addEventListener("DOMContentLoaded", function () {
      02. 婚禮倒數
   ================================= */
 
-  const weddingDate = new Date(2026, 10, 30, 12, 0, 0).getTime();
+  const weddingDate = new Date(2027, 10, 11, 12, 0, 0).getTime();
 
   const daysElement = document.getElementById("days");
   const hoursElement = document.getElementById("hours");
@@ -872,7 +872,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const calBtn = document.getElementById("addCalendar");
   if (calBtn) {
     const d = calBtn.dataset;
-    // 台灣時間 (+08:00) 轉成 UTC，格式 20261130T033000Z，各種行事曆都能正確讀取
+    // 台灣時間 (+08:00) 轉成 UTC，格式 20271111T033000Z，各種行事曆都能正確讀取
     const toUtc = function (s) {
       return new Date(s + ":00+08:00").toISOString().replace(/[-:]|\.\d{3}/g, "");
     };
@@ -1114,7 +1114,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const section = document.getElementById("countdown");
     const heading = section && section.querySelector(".countdown-heading");
     if (section && heading) {
-      const target = new Date(2026, 10, 30, 12, 0, 0).getTime();
+      const target = new Date(2027, 10, 11, 12, 0, 0).getTime();
       let state = "";
       let rained = false;
       const note = document.createElement("p");
@@ -1451,8 +1451,8 @@ document.addEventListener("DOMContentLoaded", function () {
   const QUIZ = [
     {
       q: "婚禮是幾月幾號呢？",
-      right: "11 月 30 日",
-      wrong: "12 月 30 日"
+      right: "11 月 11 日",
+      wrong: "12 月 11 日"
     },
     {
       q: "新郎與新娘分別姓什麼？",
